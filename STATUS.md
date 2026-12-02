@@ -1,28 +1,29 @@
 # Status
 
-_Stand: 2026-12-02 21:45_
+_Stand: 2026-12-03_
 
 ## Ziel
-Neue Spielmechaniken: Snippet mit Teilpunkten und Interpreten-Dropdown, Modus „Wessen Song?“ (wer aus der Lobby hört den Song am meisten).
+Neue Spielmechaniken testen (Snippet-Teilpunkte, „Wessen Song?“) und Fairness der Verlaufs-Kategorien.
 
 ## Entschieden
-- Details und Formeln in `docs/DECISIONS.md` ADR 002
-- Snippet: Interpret und Titel zählen einzeln (je 5/4/3/2/1), die Karte gibt es nur für beides
-- Listener-Modus: nur Songs aus den Spotify-Verläufen der Lobby, 1 Punkt pro richtigem Tipp, ein Gleichstand an der Spitze zählt für alle, das Deck wird nicht aufgefüllt
+- Details in `docs/DECISIONS.md` ADR 002 (Snippet/Listener) und ADR 003 (gleicher Anteil pro Spieler)
+- Verlaufs-Kategorien teilen reihum pro Spieler aus (`pickBalancedByPlayer` in `workers/src/services/deck-service.ts`), weil die grössere History sonst das Deck dominierte
 - Apple Music Login zurückgestellt (braucht Apple Developer Account + MusicKit-Key)
 
 ## Stand
-- Erledigt: Commits 8ccf3e8 + dafbc1e (Song-Suchfeld), Tests 301 grün, beide tsc sauber, Build ok; Deploy läuft automatisch per GitHub Actions bei Push auf main
-- Ungeprüft: Listener-Modus live mit 2 Geräten – beide verbinden Spotify, klicken „↻ MEHR SONGS“ (neu synchronisieren für die Gewichte), wählen „Wessen Song?“ und spielen eine Runde
-- Ungeprüft: Song läuft nach der Auflösung (Snippet, Buzzer) nochmal (`ReplayPlayer`) – Runde spielen, prüfen ob er automatisch startet und beim nächsten Song stoppt
-- Ungeprüft: Song-Suchfeld im Snippet-Modus live (Liste über der Rangliste, Auswahl gibt Teilpunkte)
+- Erledigt: 00655ab Fairness-Fix, Tests 304 grün, tsc sauber; Deploy automatisch per GitHub Actions bei Push auf main
+- Ungeprüft: Fairness live – zu zweit „Einer kennt ihn“ oder „Eure Top-Songs“ spielen, Anteil der Songs pro Spieler zählen
+- Ungeprüft: Listener-Modus mit 2 Geräten – beide verbinden Spotify, „↻ MEHR SONGS“, „Wessen Song?“ wählen, Runde spielen
+- Ungeprüft: `ReplayPlayer` (Song läuft nach Auflösung in Snippet/Buzzer nochmal und stoppt beim nächsten)
+- Ungeprüft: Song-Suchfeld im Snippet-Modus (Liste über der Rangliste, Auswahl gibt Teilpunkte)
 
 ## Nächster Schritt
-1. Live-Test oben auf https://song-guesser-cl2.pages.dev machen (vorher hart neu laden)
+1. Live-Tests oben auf https://song-guesser-cl2.pages.dev (vorher hart neu laden)
 
 Empfohlenes Modell: sonnet (Test und kleine Korrekturen nach bestehendem Muster)
 
 ## Offene Nebenbefunde (nicht umgesetzt)
+- Deck-Reihenfolge bleibt zufällig: Serien von Songs eines Spielers sind möglich (bei Bedarf abwechselnd ordnen)
 - `snippet.feedback` aller Spieler (inkl. getipptem Text) ist für alle im State-Poll sichtbar
 - Das Song-Suchfeld könnte auch im Buzzer-Modus helfen
 
