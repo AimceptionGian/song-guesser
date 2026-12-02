@@ -325,6 +325,53 @@ describe('deck-service', () => {
       // Multi-artist history strings search with the primary artist only
       expect(deck![0].previewQuery).toMatch(/^Artist One Song \d+$/);
     });
+
+    it.each(['heard_by_any', 'well_known'])(
+      'gives every player an equal share in %s even when one history is much bigger',
+      async (category) => {
+        const track = (who: string, i: number) => ({
+          id: `${who}-${i}`, title: `${who} Song ${i}`, artist: `${who} Artist ${i}`,
+          playedAt: new Date().toISOString(), source: 'spotify' as const, year: 2000, isTop: true,
+        });
+        vi.spyOn(historyStore.DurableObjectHistoryStore.prototype, 'getHistories').mockResolvedValueOnce({
+          p1: Array.from({ length: 200 }, (_, i) => track('big', i)),
+          p2: Array.from({ length: 20 }, (_, i) => track('small', i)),
+        });
+        const lobby = makeLobby({
+          players: [
+            { id: 'p1', name: 'A', avatar: '', joinedAt: 0 },
+            { id: 'p2', name: 'B', avatar: '', joinedAt: 0 },
+          ],
+        });
+
+        const deck = await buildHistoryDeck(NO_SPOTIFY_ENV, lobby, category, 20);
+
+        expect(deck).toHaveLength(20);
+        expect(deck!.filter((c) => c.title.startsWith('small')).length).toBe(10);
+      }
+    );
+
+    it('fills up from the bigger history once the smaller one is used up', async () => {
+      const track = (who: string, i: number) => ({
+        id: `${who}-${i}`, title: `${who} Song ${i}`, artist: `${who} Artist ${i}`,
+        playedAt: new Date().toISOString(), source: 'spotify' as const, year: 2000,
+      });
+      vi.spyOn(historyStore.DurableObjectHistoryStore.prototype, 'getHistories').mockResolvedValueOnce({
+        p1: Array.from({ length: 50 }, (_, i) => track('big', i)),
+        p2: Array.from({ length: 4 }, (_, i) => track('small', i)),
+      });
+      const lobby = makeLobby({
+        players: [
+          { id: 'p1', name: 'A', avatar: '', joinedAt: 0 },
+          { id: 'p2', name: 'B', avatar: '', joinedAt: 0 },
+        ],
+      });
+
+      const deck = await buildHistoryDeck(NO_SPOTIFY_ENV, lobby, 'heard_by_any', 20);
+
+      expect(deck).toHaveLength(20);
+      expect(deck!.filter((c) => c.title.startsWith('small')).length).toBe(4);
+    });
   });
 
   describe('buildHistoryDeck — heard_by_all top-up', () => {

@@ -232,6 +232,55 @@ export async function buildRandomHitsDeck(
 }
 
 /**
+ * Pick `count` songs from a history pool with every player getting an equal
+ * share: songs are dealt round-robin from each player's own part of the pool.
+ * Drawing uniformly from the pool instead hands the deck to whoever has the
+ * biggest history (e.g. 300 liked songs against 20). A player whose part runs
+ * out simply drops out of the rotation. A song several players know counts
+ * for whoever is dealt it first.
+ */
+export function pickBalancedByPlayer(
+  pool: HistoryTrack[],
+  histories: Record<string, HistoryTrack[]>,
+  playerIds: string[],
+  rank: (tracks: HistoryTrack[]) => HistoryTrack[],
+  count: number
+): HistoryTrack[] {
+  const byKey = new Map(pool.map((t) => [songKey(t.artist, t.title), t]));
+  const queues = playerIds.map((pid) => {
+    const own = new Map<string, HistoryTrack>();
+    for (const t of histories[pid] ?? []) {
+      const key = songKey(t.artist, t.title);
+      const inPool = byKey.get(key);
+      if (inPool && !own.has(key)) own.set(key, inPool);
+    }
+    return rank(Array.from(own.values()));
+  });
+
+  const taken = new Set<string>();
+  const picked: HistoryTrack[] = [];
+  const next = queues.map(() => 0);
+  while (picked.length < count) {
+    let dealt = false;
+    // Shuffled per pass, so no player is always the one cut off by `count`
+    for (const q of shuffle(queues.map((_, i) => i))) {
+      if (picked.length >= count) break;
+      while (next[q] < queues[q].length) {
+        const t = queues[q][next[q]++];
+        const key = songKey(t.artist, t.title);
+        if (taken.has(key)) continue;
+        taken.add(key);
+        picked.push(t);
+        dealt = true;
+        break;
+      }
+    }
+    if (!dealt) break; // every player's part is used up
+  }
+  return picked;
+}
+
+/**
  * History-based deck: pool from the players' synced Spotify histories
  * (release years come with the history data). Previews are resolved per card
  * at draw time, so building this deck costs no lookups — tracks Deezer can't
@@ -259,7 +308,11 @@ export async function buildHistoryDeck(
   // repeats even harder than the curated one without the recency ranking.
   const rank = (tracks: HistoryTrack[]) =>
     orderByFreshness(tracks, (t) => trackKey(t.artist, t.title), recency);
-  const picked = rank(pool).slice(0, deckSize);
+  // In "Alle kennen ihn" every player knows every song, so there is nothing
+  // to balance; the other categories deal each player an equal share.
+  const picked = category === 'heard_by_all'
+    ? rank(pool).slice(0, deckSize)
+    : pickBalancedByPlayer(pool, histories, playerIds, rank, deckSize);
   const cards = spreadArtists(shuffle(picked.map(cardFromHistoryTrack)));
 
   // The intersection behind "Alle kennen ihn" is usually smaller than a
@@ -268,10 +321,14 @@ export async function buildHistoryDeck(
   // is the end the match draws from, so they all come up first.
   if (category === 'heard_by_all' && picked.length < deckSize) {
     const taken = new Set(picked.map((t) => songKey(t.artist, t.title)));
-    const extra = rank(
+    const extra = pickBalancedByPlayer(
       buildCategoryPool('heard_by_any', histories, playerIds)
-        .filter((t) => !taken.has(songKey(t.artist, t.title)))
-    ).slice(0, deckSize - picked.length);
+        .filter((t) => !taken.has(songKey(t.artist, t.title))),
+      histories,
+      playerIds,
+      rank,
+      deckSize - picked.length
+    );
     return [...spreadArtists(shuffle(extra.map(cardFromHistoryTrack))), ...cards];
   }
 
