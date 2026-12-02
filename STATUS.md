@@ -14,6 +14,7 @@ Neue Spielmechaniken: Snippet mit Teilpunkten und Interpreten-Dropdown, Modus �
 ## Stand
 - Erledigt: Commits 8ccf3e8 + dafbc1e (Song-Suchfeld), Tests 301 grün, beide tsc sauber, Build ok; Deploy läuft automatisch per GitHub Actions bei Push auf main
 - Ungeprüft: Listener-Modus live mit 2 Geräten – beide verbinden Spotify, klicken „↻ MEHR SONGS“ (neu synchronisieren für die Gewichte), wählen „Wessen Song?“ und spielen eine Runde
+- Ungeprüft: Song läuft nach der Auflösung (Snippet, Buzzer) nochmal (`ReplayPlayer`) – Runde spielen, prüfen ob er automatisch startet und beim nächsten Song stoppt
 - Ungeprüft: Song-Suchfeld im Snippet-Modus live (Liste über der Rangliste, Auswahl gibt Teilpunkte)
 
 ## Nächster Schritt

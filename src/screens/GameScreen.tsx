@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import Timeline from '../components/Timeline';
 import type { PlacedCardInfo } from '../components/Timeline';
 import AudioPlayer from '../components/AudioPlayer';
+import ReplayPlayer from '../components/ReplayPlayer';
 import Scoreboard from '../components/Scoreboard';
 import { BuzzerRound, SnippetRound, ListenerRound, SharedRevealDetails, ownSharedPoints } from '../components/SharedRounds';
 import { MIN_YEAR, MAX_YEAR } from '../constants';
@@ -873,6 +874,11 @@ export default function GameScreen() {
             </div>
 
             <SongRevealCard song={roundResult.card} />
+
+            {/* Snippet und Buzzer: Punkte sind verteilt, der Song läuft nochmal */}
+            {(gameMode === 'snippet' || gameMode === 'buzzer') && (
+              <ReplayPlayer key={roundResult.card.id} previewUrl={roundResult.card.previewUrl} />
+            )}
 
             {sharedMode ? (
               <SharedRevealDetails result={roundResult} selfId={actorId} />
