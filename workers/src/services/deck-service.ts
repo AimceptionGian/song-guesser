@@ -2,6 +2,8 @@ import { catalogService } from './catalog-service';
 import { enrichTrackYears } from './spotify-year-service';
 import { buildCategoryPool, getCategoryDefinition, minPoolFor, DEFAULT_CATEGORY } from './category-service';
 import { songKey } from './song-key';
+import { buildListenerPool, balanceByTopListener, MIN_LISTENER_POOL } from './listener-service';
+import type { ListenerSong } from './listener-service';
 import type { HistoryTrack } from '../adapters/history-provider';
 import { DurableObjectHistoryStore, DurableObjectRecentPickStore } from '../db/repositories/durable-object-repository';
 import { DECADE_HITS, DECADES } from '../db/decade-hits';
@@ -276,6 +278,34 @@ export async function buildHistoryDeck(
   return cards;
 }
 
+/**
+ * "Wessen Song?" deck: songs from the players' histories, each carrying who
+ * listens to it and how much. Dealt round-robin by top listener so the
+ * answer varies, and twice the match's size: the deck is never topped up
+ * with curated songs (they have no listeners), so songs without a preview
+ * must not run it dry. Returns undefined when the pool is too small.
+ */
+export async function buildListenerDeck(
+  env: Env,
+  lobby: Lobby,
+  deckSize = DEFAULT_DECK_SIZE,
+  recency: Recency = NO_RECENCY
+): Promise<Card[] | undefined> {
+  const histories = await new DurableObjectHistoryStore(env).getHistories(lobby.id);
+  const pool = buildListenerPool(histories, lobby.players.map((p) => p.id));
+  if (pool.length < MIN_LISTENER_POOL) {
+    console.warn(`[buildListenerDeck] pool too small (${pool.length}/${MIN_LISTENER_POOL})`);
+    return undefined;
+  }
+  const fresh = (songs: ListenerSong[]) =>
+    orderByFreshness(songs, (s) => trackKey(s.track.artist, s.track.title), recency);
+  const inPlayOrder = balanceByTopListener(pool, fresh).slice(0, deckSize * 2);
+  // The match draws from the end of the array
+  return inPlayOrder
+    .map((s) => ({ ...cardFromHistoryTrack(s.track), listeners: s.listeners }))
+    .reverse();
+}
+
 function cardFromHistoryTrack(t: HistoryTrack): Card {
   return {
     id: t.id,
@@ -341,6 +371,20 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
   }
 
   let deck: Card[] | undefined;
+  if (lobby.settings.gameMode === 'listener') {
+    // The mode is its own song source; the category doesn't apply. No
+    // fallback either: a deck without listeners can't be played, so the
+    // lobby refuses to start instead (see getListenerAvailability).
+    try {
+      deck = await buildListenerDeck(env, lobby, size, recency);
+    } catch (err) {
+      console.warn('[buildDeck] listener deck failed:', err);
+    }
+    // Only the part that can come up this match counts as played
+    if (deck?.length) await rememberDeck(store, deck.slice(-size));
+    return deck;
+  }
+
   if (def?.requiresHistory) {
     try {
       deck = await buildHistoryDeck(env, lobby, category, size, recency);
@@ -363,16 +407,18 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
 
   deck ??= await buildRandomHitsDeck(env, size, recency);
 
-  if (deck?.length) {
-    try {
-      // The whole deck is recorded, not just the cards that end up being
-      // drawn: that keeps this to one write per match instead of a registry
-      // round trip on every draw, and the pool is deep enough to afford it.
-      await store.rememberKeys(deck.map(dedupeKey));
-    } catch (err) {
-      console.warn('[buildDeck] could not record the deck for repeat protection:', err);
-    }
-  }
+  if (deck?.length) await rememberDeck(store, deck);
 
   return deck;
+}
+
+async function rememberDeck(store: DurableObjectRecentPickStore, deck: Card[]): Promise<void> {
+  try {
+    // The whole deck is recorded, not just the cards that end up being
+    // drawn: that keeps this to one write per match instead of a registry
+    // round trip on every draw, and the pool is deep enough to afford it.
+    await store.rememberKeys(deck.map(dedupeKey));
+  } catch (err) {
+    console.warn('[buildDeck] could not record the deck for repeat protection:', err);
+  }
 }

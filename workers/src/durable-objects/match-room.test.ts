@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { MatchRoom, SNIPPET_STAGES_SEC, SNIPPET_POINTS } from './match-room';
+import { MatchRoom, SNIPPET_STAGES_SEC, SNIPPET_POINTS, LISTENER_POINTS } from './match-room';
 import type { CommandEnvelope, MatchState } from '../types';
 import { MOCK_TRACKS } from '../db/mock-data';
 
@@ -837,7 +837,7 @@ describe('MatchRoom Durable Object', () => {
       expect(both.state.snippet.guessed).toEqual([]);
     });
 
-    it('naming the song at a shorter snippet is worth more', async () => {
+    it('naming the song at a shorter snippet is worth more, artist and title each scoring', async () => {
       const state = await drawSnippetSong();
       const { artist, title } = state.currentCard;
 
@@ -850,8 +850,8 @@ describe('MatchRoom Durable Object', () => {
       expect(data.state.phase).toBe('round_result');
       const alice = data.state.players.find((p: any) => p.id === 'p1');
       const bob = data.state.players.find((p: any) => p.id === 'p2');
-      expect(alice.score).toBe(SNIPPET_POINTS[0]);
-      expect(bob.score).toBe(SNIPPET_POINTS[2]);
+      expect(alice.score).toBe(2 * SNIPPET_POINTS[0]);
+      expect(bob.score).toBe(2 * SNIPPET_POINTS[2]);
       const results = data.state.lastResult.snippetResults;
       expect(results.find((r: any) => r.playerId === 'p1').solvedAtSec).toBe(SNIPPET_STAGES_SEC[0]);
       expect(results.find((r: any) => r.playerId === 'p2').solvedAtSec).toBe(SNIPPET_STAGES_SEC[2]);
@@ -878,10 +878,42 @@ describe('MatchRoom Durable Object', () => {
       const first = await cmd(room, 'snippet_guess', { playerId: 'p1', artist, title: 'falsch' });
       expect(first.state.snippet.feedback.p1).toMatchObject({ artistCorrect: true, titleCorrect: false });
 
+      // The artist scores right away, at the stage it was found
+      expect(first.state.players[0].score).toBe(SNIPPET_POINTS[0]);
+
       // The artist stays right even when it's left blank afterwards
       const second = await cmd(room, 'snippet_guess', { playerId: 'p1', artist: '', title });
       expect(second.state.phase).toBe('round_result');
-      expect(second.state.players[0].score).toBe(SNIPPET_POINTS[1]);
+      expect(second.state.players[0].score).toBe(SNIPPET_POINTS[0] + SNIPPET_POINTS[1]);
+      expect(second.state.lastResult.snippetResults[0]).toMatchObject({
+        artistAtSec: SNIPPET_STAGES_SEC[0],
+        titleAtSec: SNIPPET_STAGES_SEC[1],
+        solvedAtSec: SNIPPET_STAGES_SEC[1],
+        points: SNIPPET_POINTS[0] + SNIPPET_POINTS[1],
+      });
+    });
+
+    it('only the artist (or only the title) still scores, without the card', async () => {
+      const state = await drawSnippetSong([{ id: 'p1', name: 'Alice', avatar: '' }]);
+      const { artist } = state.currentCard;
+
+      await cmd(room, 'snippet_guess', { playerId: 'p1', artist, title: 'falsch' });
+      // Re-sending the artist later doesn't score it twice
+      let data: any;
+      for (let i = 1; i < SNIPPET_STAGES_SEC.length; i++) {
+        data = await cmd(room, 'snippet_guess', { playerId: 'p1', artist, title: 'falsch' });
+      }
+
+      expect(data.state.phase).toBe('round_result');
+      const alice = data.state.players[0];
+      expect(alice.score).toBe(SNIPPET_POINTS[0]);
+      expect(alice.hand).toHaveLength(0);
+      expect(data.state.lastResult).toMatchObject({ artistCorrect: true, titleCorrect: false, points: SNIPPET_POINTS[0] });
+      expect(data.state.lastResult.snippetResults[0]).toMatchObject({
+        artistAtSec: SNIPPET_STAGES_SEC[0],
+        titleAtSec: null,
+        solvedAtSec: null,
+      });
     });
 
     it('ends after the longest snippet even if nobody named the song', async () => {
@@ -900,6 +932,95 @@ describe('MatchRoom Durable Object', () => {
       vi.advanceTimersByTime(47_000); // stage window (45s) + grace
       const state = await poll(room);
       expect(state.snippet.stage).toBe(1);
+    });
+  });
+
+  // ─── listener mode ("Wessen Song?") ────────────────────────
+
+  describe('listener mode', () => {
+    const threePlayers = [
+      { id: 'p1', name: 'Alice', avatar: '' },
+      { id: 'p2', name: 'Bob', avatar: '' },
+      { id: 'p3', name: 'Cleo', avatar: '' },
+    ];
+
+    async function drawListenerSong(listeners: Array<{ playerId: string; weight: number }>, deckSize = 1): Promise<any> {
+      const deck = Array.from({ length: deckSize }, (_, i) => ({ ...MOCK_TRACKS[i], listeners }));
+      await room.fetch(new Request('http://localhost/init-deck', {
+        method: 'POST',
+        body: JSON.stringify({ deck }),
+      }));
+      await cmd(room, 'start_match', { ...startPayload(threePlayers), settings: { gameMode: 'listener' } });
+      const data = await cmd(room, 'draw_card', { playerId: 'p1' });
+      return data.state;
+    }
+
+    it('opens a vote once the song is drawn', async () => {
+      const state = await drawListenerSong([{ playerId: 'p2', weight: 50 }]);
+      expect(state.phase).toBe('listener');
+      expect(state.listener.votes).toEqual({});
+    });
+
+    it('scores every vote for the top listener once everyone voted', async () => {
+      await drawListenerSong([{ playerId: 'p2', weight: 180 }, { playerId: 'p3', weight: 25 }]);
+
+      await cmd(room, 'listener_vote', { playerId: 'p1', targetId: 'p2' });
+      const again = await cmd(room, 'listener_vote', { playerId: 'p1', targetId: 'p3' });
+      expect(again.errorCode).toBe('ALREADY_VOTED');
+      await cmd(room, 'listener_vote', { playerId: 'p2', targetId: 'p3' });
+      const data = await cmd(room, 'listener_vote', { playerId: 'p3', targetId: 'p2' });
+
+      expect(data.state.phase).toBe('round_result');
+      const score = (id: string) => data.state.players.find((p: any) => p.id === id).score;
+      expect(score('p1')).toBe(LISTENER_POINTS);
+      expect(score('p2')).toBe(0);
+      expect(score('p3')).toBe(LISTENER_POINTS);
+      const reveal = data.state.lastResult.listener;
+      expect(reveal.answerIds).toEqual(['p2']);
+      expect(reveal.listeners.map((l: any) => l.playerName)).toEqual(['Bob', 'Cleo']);
+      // The drawer owns the reveal and continues the game
+      expect(data.state.lastResult.playerId).toBe('p1');
+    });
+
+    it('a tie at the top makes every tied player a right answer', async () => {
+      await drawListenerSong([{ playerId: 'p1', weight: 40 }, { playerId: 'p3', weight: 40 }]);
+      await cmd(room, 'listener_vote', { playerId: 'p1', targetId: 'p3' });
+      await cmd(room, 'listener_vote', { playerId: 'p2', targetId: 'p1' });
+      const data = await cmd(room, 'listener_vote', { playerId: 'p3', targetId: 'p2' });
+      expect(data.state.lastResult.listener.answerIds.sort()).toEqual(['p1', 'p3']);
+      expect(data.state.players.map((p: any) => p.score)).toEqual([LISTENER_POINTS, LISTENER_POINTS, 0]);
+    });
+
+    it('rejects votes for someone outside the lobby', async () => {
+      await drawListenerSong([{ playerId: 'p2', weight: 50 }]);
+      const data = await cmd(room, 'listener_vote', { playerId: 'p1', targetId: 'stranger' });
+      expect(data.errorCode).toBe('INVALID_TARGET');
+    });
+
+    it('closes the vote on its deadline with the votes that came in', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-07-19T12:00:00Z'));
+      try {
+        await drawListenerSong([{ playerId: 'p2', weight: 50 }]);
+        await cmd(room, 'listener_vote', { playerId: 'p1', targetId: 'p2' });
+        vi.advanceTimersByTime(47_000); // vote window (45s) + grace
+        const state = await (await room.fetch(new Request('http://localhost/state'))).json() as any;
+        expect(state.phase).toBe('round_result');
+        expect(state.lastResult.listener.votes).toHaveLength(1);
+        expect(state.players[0].score).toBe(LISTENER_POINTS);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('ends the match instead of refilling with songs nobody listens to', async () => {
+      await drawListenerSong([{ playerId: 'p2', weight: 50 }]);
+      for (const id of ['p1', 'p2', 'p3']) await cmd(room, 'listener_vote', { playerId: id, targetId: 'p2' });
+      await cmd(room, 'resolve_turn', { playerId: 'p1' });
+
+      const data = await cmd(room, 'draw_card', { playerId: 'p2' });
+      expect(data.errorCode).toBe('DECK_EMPTY');
+      expect(data.state.phase).toBe('finished');
     });
   });
 

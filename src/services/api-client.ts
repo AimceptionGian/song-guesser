@@ -87,6 +87,14 @@ export interface HistoryTrackDto {
   source: string;
   year?: number;
   isTop?: boolean;
+  /** How much the player listens to the song (top ranks + recent plays + liked). */
+  weight?: number;
+}
+
+export interface ArtistSuggestion {
+  id: string;
+  name: string;
+  picture: string | null;
 }
 
 // ─── Lobby session persistence (survives OAuth redirects and reloads) ───
@@ -171,6 +179,8 @@ export interface LobbyData {
   createdAt: number;
   playersWithHistory?: string[];
   categoryAvailability?: Record<string, CategoryAvailability>;
+  /** Game modes that need something from the lobby (listener: synced histories). */
+  modeAvailability?: Partial<Record<GameMode, CategoryAvailability>>;
 }
 
 // ─── Lobby preferences (persisted per browser, pre-fill the next lobby) ───
@@ -191,7 +201,7 @@ export const DEFAULT_LOBBY_PREFS: LobbyPrefs = {
   answerTimeSec: 0,
 };
 
-const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet'];
+const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet', 'listener'];
 
 export function saveLobbyPrefs(prefs: LobbyPrefs): void {
   try {
@@ -330,6 +340,16 @@ export const api = {
   /** Snippet mode: guess for the current stage, or pass */
   snippetGuess(code: string, guess: { playerId: string; artist: string; title: string; pass?: boolean }): Promise<{ accepted: boolean; errorCode?: string; state: import('../types').GameState | null }> {
     return apiFetch(`/games/${code}/snippet-guess`, { method: 'POST', body: guess });
+  },
+
+  /** Listener mode: vote for who of the lobby listens to the song the most */
+  listenerVote(code: string, vote: { playerId: string; targetId: string }): Promise<{ accepted: boolean; errorCode?: string; state: import('../types').GameState | null }> {
+    return apiFetch(`/games/${code}/listener-vote`, { method: 'POST', body: vote });
+  },
+
+  /** Artist suggestions for the guess inputs (Deezer, via the worker) */
+  searchArtists(q: string): Promise<{ artists: ArtistSuggestion[] }> {
+    return apiFetch('/search/artists', { params: { q } });
   },
 
   /** Speak mode: vote whether the guesser said artist/title correctly */

@@ -1,0 +1,8 @@
+{
+  "checks": [
+    { "name": "Backend-Tests", "command": "cd workers && npm test --silent", "timeout": 300 },
+    { "name": "Backend-Typecheck", "command": "cd workers && npx tsc --noEmit" },
+    { "name": "Frontend-Typecheck", "command": "npx tsc -b --noEmit" }
+  ],
+  "maxBlocks": 3
+}

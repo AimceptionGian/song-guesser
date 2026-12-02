@@ -1,7 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import type {
   MatchState, MatchPlayer, MatchSettings, Card, CommandEnvelope, ResponseEnvelope, CommandType,
-  LiveInput, PlaybackState, GameMode, BuzzAttempt, SnippetPlayerResult,
+  LiveInput, PlaybackState, GameMode, BuzzAttempt, SnippetPlayerResult, SnippetFeedback,
+  ListenerVote,
 } from '../types';
 import { MOCK_TRACKS, shuffleArray } from '../db/mock-data';
 import { calculateFullScore, isCloseMatch, isArtistMatch } from '../services/scoring-service';
@@ -27,13 +28,18 @@ const BUZZ_ROUND_MS = 45_000;      // how long a song stays open for buzzing (pr
 const BUZZ_ANSWER_MS = 20_000;     // how long the buzz winner may answer
 const BUZZ_REOPEN_MIN_MS = 8_000;  // after a miss, the others get at least this long
 
-// Snippet mode: snippet length per stage and the points for naming the
-// song at that stage. The shorter the snippet, the more it's worth.
+// Snippet mode: snippet length per stage and the points for finding the
+// artist or the title at that stage (each part scores on its own). The
+// shorter the snippet, the more it's worth.
 export const SNIPPET_STAGES_SEC = [0.1, 0.5, 2, 8, 15];
 export const SNIPPET_POINTS = [5, 4, 3, 2, 1];
 const SNIPPET_STAGE_MS = 45_000;   // a stage closes after this even if someone hasn't guessed
 
-const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet'];
+// Listener mode: how long everyone has to vote, and the points for a right vote.
+const LISTENER_VOTE_MS = 45_000;
+export const LISTENER_POINTS = 1;
+
+const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet', 'listener'];
 
 const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   gameMode: 'timeline',
@@ -268,6 +274,8 @@ export class MatchRoom extends DurableObject {
         return this.buzzerAnswer(command);
       case 'snippet_guess':
         return this.snippetGuess(command);
+      case 'listener_vote':
+        return this.listenerVote(command);
       case 'vote_reveal':
         return this.voteReveal(command);
       case 'end_match':
@@ -337,6 +345,7 @@ export class MatchRoom extends DurableObject {
       turnDeadline: null,
       buzzer: null,
       snippet: null,
+      listener: null,
       voting: null,
       drawnKeys: [],
     };
@@ -391,7 +400,9 @@ export class MatchRoom extends DurableObject {
     let card: Card | null = null;
     let lookupUnavailable = false;
     for (let attempt = 0; attempt < MAX_DRAW_ATTEMPTS; attempt++) {
-      if (this.state.deck.length === 0) this.refillDeck();
+      // Listener mode needs songs from the players' histories: a curated
+      // refill would have no listeners, so there the match ends instead.
+      if (this.state.deck.length === 0 && this.gameMode() !== 'listener') this.refillDeck();
       const candidate = this.state.deck.pop();
       if (!candidate) break;
 
@@ -464,6 +475,7 @@ export class MatchRoom extends DurableObject {
     this.state.turnDeadline = null;
     this.state.buzzer = null;
     this.state.snippet = null;
+    this.state.listener = null;
 
     switch (this.gameMode()) {
       case 'buzzer':
@@ -488,6 +500,10 @@ export class MatchRoom extends DurableObject {
           solved: {},
           feedback: {},
         };
+        break;
+      case 'listener':
+        this.state.phase = 'listener';
+        this.state.listener = { deadline: now + LISTENER_VOTE_MS, votes: {} };
         break;
       default: {
         this.state.phase = 'guessing';
@@ -674,6 +690,18 @@ export class MatchRoom extends DurableObject {
       return;
     }
 
+    // Listener vote closed → score whatever votes came in
+    if (
+      this.state.phase === 'listener' &&
+      this.state.listener &&
+      now > this.state.listener.deadline + TIMEOUT_GRACE_MS
+    ) {
+      this.finishListenerRound();
+      this.state.version = ++this.version;
+      this.persistState();
+      return;
+    }
+
     // Vote window closed → tally whatever votes came in
     if (
       this.state.phase === 'reveal_vote' &&
@@ -842,10 +870,11 @@ export class MatchRoom extends DurableObject {
 
   // ─── Snippet mode ───
   // Everyone hears the same snippet (played locally on each device) and
-  // guesses once per stage. Artist and title can be found in different
-  // stages — what a player got right stays right — and the song counts as
-  // named once both are. The stage advances when every player still in the
-  // race has guessed (or passed), or when the stage deadline runs out.
+  // guesses once per stage. Artist and title score separately: each earns
+  // the points of the stage it is first found at, and what a player got
+  // right stays right. Once both are found the player is out of the race
+  // and the card goes to their hand. The stage advances when every player
+  // still in the race has guessed (or passed), or when its deadline runs out.
 
   private snippetGuess(command: CommandEnvelope): ResponseEnvelope {
     if (!this.state || this.state.phase !== 'snippet' || !this.state.snippet || !this.state.currentCard) {
@@ -868,20 +897,31 @@ export class MatchRoom extends DurableObject {
     const feedback = { ...s.feedback };
     const solved = { ...s.solved };
     if (!passed) {
-      const artistCorrect = !!prev?.artistCorrect || (!!artist && isArtistMatch(artist, card.artist));
-      const titleCorrect = !!prev?.titleCorrect || (!!title && isCloseMatch(title, card.title));
-      feedback[playerId] = {
+      const artistNew = !prev?.artistCorrect && !!artist && isArtistMatch(artist, card.artist);
+      const titleNew = !prev?.titleCorrect && !!title && isCloseMatch(title, card.title);
+      const stagePoints = SNIPPET_POINTS[s.stage] ?? 1;
+      const gained = (artistNew ? stagePoints : 0) + (titleNew ? stagePoints : 0);
+      const entry: SnippetFeedback = {
         artist: artist || prev?.artist || '',
         title: title || prev?.title || '',
-        artistCorrect,
-        titleCorrect,
+        artistCorrect: !!prev?.artistCorrect || artistNew,
+        titleCorrect: !!prev?.titleCorrect || titleNew,
+        artistStage: artistNew ? s.stage : prev?.artistStage ?? null,
+        titleStage: titleNew ? s.stage : prev?.titleStage ?? null,
+        points: (prev?.points ?? 0) + gained,
       };
-      if (artistCorrect && titleCorrect) {
-        const points = SNIPPET_POINTS[s.stage] ?? 1;
-        solved[playerId] = { stage: s.stage, points };
-        const idx = this.state.players.findIndex((p) => p.id === playerId);
-        const p = this.state.players[idx];
-        this.state.players[idx] = { ...p, score: p.score + points, hand: [...p.hand, card] };
+      feedback[playerId] = entry;
+
+      const idx = this.state.players.findIndex((p) => p.id === playerId);
+      const p = this.state.players[idx];
+      const complete = entry.artistCorrect && entry.titleCorrect;
+      if (complete) solved[playerId] = { stage: s.stage, points: entry.points };
+      if (gained > 0) {
+        this.state.players[idx] = {
+          ...p,
+          score: p.score + gained,
+          hand: complete ? [...p.hand, card] : p.hand,
+        };
       }
     }
 
@@ -931,25 +971,112 @@ export class MatchRoom extends DurableObject {
   private finishSnippetRound(): void {
     if (!this.state?.snippet || !this.state.currentCard) return;
     const s = this.state.snippet;
-    const results: SnippetPlayerResult[] = this.state.players.map((p) => ({
-      playerId: p.id,
-      playerName: p.name,
-      solvedAtSec: s.solved[p.id] ? s.stages[s.solved[p.id].stage] : null,
-      points: s.solved[p.id]?.points ?? 0,
-      lastArtist: s.feedback[p.id]?.artist ?? '',
-      lastTitle: s.feedback[p.id]?.title ?? '',
-    }));
-    const anySolved = results.some((r) => r.solvedAtSec !== null);
+    const atSec = (stage: number | null | undefined) => (stage == null ? null : s.stages[stage] ?? null);
+    const results: SnippetPlayerResult[] = this.state.players.map((p) => {
+      const f = s.feedback[p.id];
+      return {
+        playerId: p.id,
+        playerName: p.name,
+        solvedAtSec: s.solved[p.id] ? s.stages[s.solved[p.id].stage] : null,
+        artistAtSec: atSec(f?.artistStage),
+        titleAtSec: atSec(f?.titleStage),
+        points: f?.points ?? 0,
+        lastArtist: f?.artist ?? '',
+        lastTitle: f?.title ?? '',
+      };
+    });
     this.state.lastResult = {
       ...this.sharedRevealBase(this.state.currentCard),
       mode: 'snippet',
-      artistCorrect: anySolved,
-      titleCorrect: anySolved,
+      artistCorrect: results.some((r) => r.artistAtSec !== null),
+      titleCorrect: results.some((r) => r.titleAtSec !== null),
       points: results.reduce((sum, r) => sum + r.points, 0),
       snippetResults: results,
     };
     this.state.phase = 'round_result';
     this.state.snippet = null;
+  }
+
+  // ─── Listener mode ───
+  // The card comes from the players' listening histories and is shown
+  // openly; everyone (the drawer too) votes for who of the lobby listens to
+  // it the most. Every vote for a top listener scores; ties count as
+  // several right answers. Voting closes once all have voted or at the deadline.
+
+  private listenerVote(command: CommandEnvelope): ResponseEnvelope {
+    if (!this.state || this.state.phase !== 'listener' || !this.state.listener) {
+      return reject(this.version, 'NO_LISTENER_PHASE');
+    }
+    const playerId = command.payload.playerId as string | undefined;
+    const targetId = command.payload.targetId as string | undefined;
+    if (!playerId || !this.state.players.some((p) => p.id === playerId)) {
+      return reject(this.version, 'PLAYER_NOT_FOUND');
+    }
+    if (!targetId || !this.state.players.some((p) => p.id === targetId)) {
+      return reject(this.version, 'INVALID_TARGET');
+    }
+    if (this.state.listener.votes[playerId]) return reject(this.version, 'ALREADY_VOTED');
+
+    this.state.listener = {
+      ...this.state.listener,
+      votes: { ...this.state.listener.votes, [playerId]: targetId },
+    };
+    const votes = this.state.listener.votes;
+    if (this.state.players.every((p) => votes[p.id])) this.finishListenerRound();
+
+    this.state.version = ++this.version;
+    this.persistState();
+
+    return {
+      accepted: true,
+      newVersion: this.version,
+      stateDelta: {
+        phase: this.state.phase,
+        players: this.state.players,
+        listener: this.state.listener,
+        lastResult: this.state.lastResult,
+      },
+    };
+  }
+
+  /** Score the votes and show who actually listens to the song. Mutates state only. */
+  private finishListenerRound(): void {
+    if (!this.state?.listener || !this.state.currentCard) return;
+    const card = this.state.currentCard;
+    const nameOf = (id: string) => this.state!.players.find((p) => p.id === id)?.name ?? '';
+    const inLobby = new Set(this.state.players.map((p) => p.id));
+    const listeners = (card.listeners ?? [])
+      .filter((l) => inLobby.has(l.playerId))
+      .sort((a, b) => b.weight - a.weight)
+      .map((l) => ({ ...l, playerName: nameOf(l.playerId) }));
+    const top = listeners[0]?.weight;
+    const answerIds = listeners.filter((l) => l.weight === top).map((l) => l.playerId);
+
+    const votes: ListenerVote[] = Object.entries(this.state.listener.votes).map(([voterId, targetId]) => ({
+      playerId: voterId,
+      playerName: nameOf(voterId),
+      targetId,
+      correct: answerIds.includes(targetId),
+    }));
+    for (const v of votes) {
+      if (!v.correct) continue;
+      const idx = this.state.players.findIndex((p) => p.id === v.playerId);
+      if (idx === -1) continue;
+      const p = this.state.players[idx];
+      this.state.players[idx] = { ...p, score: p.score + LISTENER_POINTS };
+    }
+
+    const rightVotes = votes.filter((v) => v.correct).length;
+    this.state.lastResult = {
+      ...this.sharedRevealBase(card),
+      mode: 'listener',
+      artistCorrect: rightVotes > 0,
+      titleCorrect: rightVotes > 0,
+      points: rightVotes * LISTENER_POINTS,
+      listener: { answerIds, listeners, votes },
+    };
+    this.state.phase = 'round_result';
+    this.state.listener = null;
   }
 
   // ─── Speak mode voting ───
@@ -1055,6 +1182,7 @@ export class MatchRoom extends DurableObject {
     this.state.turnDeadline = null;
     this.state.buzzer = null;
     this.state.snippet = null;
+    this.state.listener = null;
     this.state.voting = null;
     this.state.version = ++this.version;
     this.liveInput = null;

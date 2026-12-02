@@ -23,11 +23,12 @@ import { catalogService } from '../services/catalog-service';
 import { createSession, extractTokenFromRequest, validateSession } from '../services/auth-service';
 import { historyService } from '../services/history-service';
 import { buildDeck } from '../services/deck-service';
+import { getListenerAvailability } from '../services/listener-service';
 import type { HistoryTrack } from '../adapters/history-provider';
 import type { CreateLobbyRequest, JoinLobbyRequest, LobbySettings, GameMode } from '../types';
 import type { Env } from '../env';
 
-const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet'];
+const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet', 'listener'];
 
 const api = new Hono<{ Bindings: Env }>();
 
@@ -72,16 +73,19 @@ api.get('/lobbies/:code', async (c) => {
   const playerIds = lobby.players.map((p) => p.id);
   let playersWithHistory: string[] = [];
   let categoryAvailability: ReturnType<typeof getCategoryAvailability> = {};
+  let modeAvailability: Partial<Record<GameMode, ReturnType<typeof getListenerAvailability>>> = {};
   try {
     const histories = await new DurableObjectHistoryStore(c.env).getHistories(lobby.id);
     playersWithHistory = playerIds.filter((pid) => histories[pid]?.length);
     categoryAvailability = getCategoryAvailability(histories, playerIds);
+    modeAvailability = { listener: getListenerAvailability(histories, playerIds) };
   } catch (err) {
     console.warn('[lobbies] history enrichment failed:', err);
     categoryAvailability = getCategoryAvailability({}, playerIds);
+    modeAvailability = { listener: getListenerAvailability({}, playerIds) };
   }
 
-  return c.json({ ...lobby, playersWithHistory, categoryAvailability });
+  return c.json({ ...lobby, playersWithHistory, categoryAvailability, modeAvailability });
 });
 
 /**
@@ -192,6 +196,14 @@ api.post('/lobbies/:code/start', async (c) => {
 
   if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
 
+  // "Wessen Song?" is played from the players' histories only; without
+  // enough of them there is nothing to guess.
+  if (lobby.settings.gameMode === 'listener') {
+    const histories = await new DurableObjectHistoryStore(c.env).getHistories(lobby.id);
+    const availability = getListenerAvailability(histories, lobby.players.map((p) => p.id));
+    if (!availability.eligible) return c.json({ error: availability.reason }, 400);
+  }
+
   await setLobbyState(lobby.id, 'starting');
 
   // Never let a deck-build hiccup block the start: without a seeded deck the
@@ -255,6 +267,29 @@ api.get('/catalog/track/:id', async (c) => {
   return c.json(track);
 });
 
+/**
+ * Artist suggestions for the guess inputs. Proxied because Deezer sends no
+ * CORS headers; iTunes is not used since it rate-limits Worker IPs. Answers
+ * are cached at the edge, and any failure is just "no suggestions".
+ */
+api.get('/search/artists', async (c) => {
+  const q = (c.req.query('q') ?? '').trim();
+  if (q.length < 2) return c.json({ artists: [] });
+  try {
+    const res = await fetch(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(q.slice(0, 80))}&limit=8`,
+      { cf: { cacheTtl: 86_400, cacheEverything: true } }
+    );
+    if (!res.ok) return c.json({ artists: [] });
+    const data = await res.json() as { data?: Array<{ id: number; name: string; picture_small?: string }> };
+    const artists = (data.data ?? []).map((a) => ({ id: String(a.id), name: a.name, picture: a.picture_small ?? null }));
+    return c.json({ artists });
+  } catch (err) {
+    console.warn('[search/artists] lookup failed:', err);
+    return c.json({ artists: [] });
+  }
+});
+
 api.get('/catalog/providers', async (c) => {
   return c.json({ providers: catalogService.getAvailableProviders() });
 });
@@ -286,6 +321,11 @@ api.post('/games/:code/start', async (c) => {
 
   if (!info.seeded && !info.matchStarted) {
     const deck = await buildDeck(c.env, lobby);
+    // Without a deck the match would deal the mock songs, which nobody in
+    // the lobby has listened to.
+    if (!deck?.length && lobby.settings.gameMode === 'listener') {
+      return c.json({ error: 'Zu wenige Songs in euren Spotify-Histories für „Wessen Song?“' }, 400);
+    }
     await sendToDO(c.env, lobby.id, 'init-deck', { deck });
   }
 
@@ -424,6 +464,22 @@ api.post('/games/:code/snippet-guess', async (c) => {
   const res = await sendToDO(c.env, lobby.id, 'command', {
     type: 'snippet_guess',
     payload: { playerId: body.playerId, artist: body.artist ?? '', title: body.title ?? '', pass: !!body.pass },
+  });
+  const result = await res.json();
+  return c.json(result);
+});
+
+/** Listener mode: a player votes for who of the lobby listens to the song the most. */
+api.post('/games/:code/listener-vote', async (c) => {
+  const code = c.req.param('code');
+  const lobby = await getLobbyByCode(code);
+  if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
+
+  const body = await c.req.json<{ playerId?: string; targetId?: string }>()
+    .catch(() => ({} as Record<string, never>));
+  const res = await sendToDO(c.env, lobby.id, 'command', {
+    type: 'listener_vote',
+    payload: { playerId: body.playerId, targetId: body.targetId },
   });
   const result = await res.json();
   return c.json(result);

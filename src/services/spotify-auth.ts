@@ -15,7 +15,7 @@ export const SPOTIFY_SCOPES = 'user-read-recently-played user-top-read user-libr
  * A cached history from an older version is still imported, but the lobby
  * offers a re-sync so the player picks up the bigger history.
  */
-export const HISTORY_VERSION = 2;
+export const HISTORY_VERSION = 3; // 3: listening weight per track ("Wessen Song?")
 
 /** Lobby session info persisted across the OAuth redirect. */
 export interface PendingSpotifyAuth {

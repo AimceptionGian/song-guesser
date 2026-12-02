@@ -14,6 +14,13 @@ export interface HistoryTrack {
   /** True when the track is one of the player's top tracks (well known),
    *  not just something they played once. */
   isTop?: boolean;
+  /**
+   * How much the player listens to this song, summed over the sync's
+   * sources (top-track ranks, recent plays, liked). The Web API has no play
+   * counts, so this is a proxy — only meaningful compared between players.
+   * Absent on histories synced before it existed (see listenWeight).
+   */
+  weight?: number;
 }
 
 export interface PlayerHistory {

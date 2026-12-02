@@ -51,6 +51,16 @@ const TOP_PAGE_OFFSETS = [0, 49];
 // largest source. Capped so a sync stays a handful of subrequests.
 const MAX_SAVED_TRACKS = 300;
 
+// Listening weight (see HistoryTrack.weight). The Web API has no play
+// counts, so the weight is pieced together from what it does expose:
+// - a top track earns (TOP_RANK_BASE − rank) in every time range it ranks in,
+//   so a song that's #1 short, medium AND long term outweighs a one-off hit
+// - each play among the last 50 earns RECENT_PLAY_WEIGHT
+// - a liked song earns LIKED_WEIGHT
+const TOP_RANK_BASE = 100;
+const RECENT_PLAY_WEIGHT = 10;
+const LIKED_WEIGHT = 15;
+
 // The merged history is stored as one LobbyRegistry DO value (128 KiB
 // limit) and cached in the browser, so it stays bounded.
 export const MAX_HISTORY_TRACKS = 500;
@@ -63,7 +73,7 @@ function extractYear(releaseDate?: string): number | undefined {
   return !isNaN(year) && year >= 1900 && year <= 2030 ? year : undefined;
 }
 
-function toHistoryTrack(track: SpotifyTrack, playedAt: string, isTop: boolean): HistoryTrack {
+function toHistoryTrack(track: SpotifyTrack, playedAt: string, isTop: boolean, weight: number): HistoryTrack {
   return {
     id: `spotify-${track.id}`,
     title: track.name,
@@ -72,6 +82,7 @@ function toHistoryTrack(track: SpotifyTrack, playedAt: string, isTop: boolean): 
     source: 'spotify',
     year: extractYear(track.album.release_date),
     ...(isTop ? { isTop: true } : {}),
+    weight,
   };
 }
 
@@ -91,7 +102,8 @@ function parseSpotifyError(status: number, body: string): string {
  * id for every release of a recording (single, album, remaster, regional
  * relink), so merging by id would keep duplicates — and, worse, make the
  * same song look like two different ones when histories are intersected.
- * Earlier lists win on conflict; `isTop` sticks once any list sets it.
+ * Earlier lists win on conflict; `isTop` sticks once any list sets it, and
+ * the listening weights of all entries for a song add up.
  */
 export function mergeHistoryTracks(...lists: HistoryTrack[][]): HistoryTrack[] {
   const byKey = new Map<string, HistoryTrack>();
@@ -101,9 +113,12 @@ export function mergeHistoryTracks(...lists: HistoryTrack[][]): HistoryTrack[] {
       const existing = byKey.get(key);
       if (!existing) {
         byKey.set(key, t);
-      } else if (t.isTop && !existing.isTop) {
-        byKey.set(key, { ...existing, isTop: true });
+        continue;
       }
+      const merged = { ...existing };
+      if (t.isTop) merged.isTop = true;
+      if (t.weight !== undefined) merged.weight = (existing.weight ?? 0) + t.weight;
+      byKey.set(key, merged);
     }
   }
   return Array.from(byKey.values());
@@ -208,7 +223,8 @@ export class SpotifyHistoryProvider implements HistoryProvider {
       `/me/player/recently-played?limit=${PAGE_SIZE}`,
     );
     if (!data?.items?.length) return [];
-    return data.items.map((item) => toHistoryTrack(item.track, item.played_at, false));
+    // A song played three times shows up three times; the merge sums them.
+    return data.items.map((item) => toHistoryTrack(item.track, item.played_at, false, RECENT_PLAY_WEIGHT));
   }
 
   /**
@@ -229,13 +245,26 @@ export class SpotifyHistoryProvider implements HistoryProvider {
       throw (pages[0] as PromiseRejectedResult).reason;
     }
 
-    // Top tracks don't have a `played_at` field; approximate with current date
+    // Top tracks don't have a `played_at` field; approximate with current date.
+    // Within one time range a song counts once at its best rank: the pages
+    // overlap by one entry, and two releases of a song can both rank.
     const now = new Date().toISOString();
-    return pages.flatMap((p) =>
-      p.status === 'fulfilled' && p.value?.items
-        ? p.value.items.map((track) => toHistoryTrack(track, now, true))
-        : []
-    );
+    const result: HistoryTrack[] = [];
+    TOP_TIME_RANGES.forEach((_range, r) => {
+      const best = new Map<string, HistoryTrack>();
+      TOP_PAGE_OFFSETS.forEach((offset, o) => {
+        const page = pages[r * TOP_PAGE_OFFSETS.length + o];
+        if (page.status !== 'fulfilled' || !page.value?.items) return;
+        page.value.items.forEach((track, i) => {
+          const weight = Math.max(1, TOP_RANK_BASE - (offset + i));
+          const t = toHistoryTrack(track, now, true, weight);
+          const key = songKey(t.artist, t.title);
+          if ((best.get(key)?.weight ?? 0) < weight) best.set(key, t);
+        });
+      });
+      result.push(...best.values());
+    });
+    return result;
   }
 
   /**
@@ -264,6 +293,6 @@ export class SpotifyHistoryProvider implements HistoryProvider {
     ];
     return items
       .filter((item): item is { added_at: string; track: SpotifyTrack } => !!item.track?.id)
-      .map((item) => toHistoryTrack(item.track, item.added_at, false));
+      .map((item) => toHistoryTrack(item.track, item.added_at, false, LIKED_WEIGHT));
   }
 }

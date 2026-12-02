@@ -25,6 +25,7 @@ export type CommandType =
   | 'buzz'
   | 'buzzer_answer'
   | 'snippet_guess'
+  | 'listener_vote'
   | 'vote_reveal'
   | 'end_match';
 
@@ -60,9 +61,10 @@ export interface LobbySettings {
 /**
  * - timeline: turn-based — the active player names artist/title and places the year on their timeline
  * - buzzer:   everyone listens; first to buzz names artist AND title for 1 point, a miss hands the buzzer to the others
- * - snippet:  everyone guesses from ever longer snippets (0.1s → 15s); the shorter the snippet, the more points
+ * - snippet:  everyone guesses from ever longer snippets (0.1s → 15s); artist and title score separately, the shorter the snippet, the more points
+ * - listener: songs from the players' listening histories; everyone guesses who of the lobby listens to it the most
  */
-export type GameMode = 'timeline' | 'buzzer' | 'snippet';
+export type GameMode = 'timeline' | 'buzzer' | 'snippet' | 'listener';
 
 export type GuessMode = 'type' | 'speak';
 
@@ -101,6 +103,8 @@ export interface MatchState {
   buzzer?: BuzzerState | null;
   /** Set while phase is 'snippet' (snippet mode): the current stage and guesses. */
   snippet?: SnippetState | null;
+  /** Set while phase is 'listener' (listener mode): who voted for whom. */
+  listener?: ListenerState | null;
   /** Set while phase is 'reveal_vote' (speak mode): the running vote. */
   voting?: VoteState | null;
   /** Set while phase is 'round_result': the reveal everyone should see. */
@@ -144,10 +148,48 @@ export interface SnippetState {
   deadline: number;
   /** Players who already guessed in the current stage (or passed). */
   guessed: string[];
-  /** Players who named artist AND title, with the stage and points. */
+  /** Players who named artist AND title: the stage that completed it and their points for the song. */
   solved: Record<string, { stage: number; points: number }>;
-  /** Per player: what their latest guess got right, so they can build on it. */
-  feedback: Record<string, { artist: string; title: string; artistCorrect: boolean; titleCorrect: boolean }>;
+  /** Per player: what their guesses got right so far, so they can build on it. */
+  feedback: Record<string, SnippetFeedback>;
+}
+
+/**
+ * A snippet-mode player's progress on the current song. Artist and title
+ * score separately, each with the points of the stage it was found at.
+ */
+export interface SnippetFeedback {
+  artist: string;
+  title: string;
+  artistCorrect: boolean;
+  titleCorrect: boolean;
+  /** Stage at which the artist / title was found; null = not (yet). */
+  artistStage: number | null;
+  titleStage: number | null;
+  /** Points earned on this song so far. */
+  points: number;
+}
+
+/** Listener mode: everyone votes for the player they think listens to the song the most. */
+export interface ListenerState {
+  /** Epoch ms when voting closes even if not everyone voted. */
+  deadline: number;
+  /** voter id → the player id they voted for */
+  votes: Record<string, string>;
+}
+
+/** How much one player listens to a song (see listener-service). */
+export interface SongListener {
+  playerId: string;
+  /** Relative listening weight; only comparable between players. */
+  weight: number;
+}
+
+export interface ListenerVote {
+  playerId: string;
+  playerName: string;
+  targetId: string;
+  correct: boolean;
 }
 
 /** Speak mode: the other players decide whether artist/title were said correctly. */
@@ -181,6 +223,13 @@ export interface RoundReveal {
   buzz?: { winnerId: string | null; winnerName: string | null; attempts: BuzzAttempt[] } | null;
   /** Snippet mode: how every player did on this song. */
   snippetResults?: SnippetPlayerResult[] | null;
+  /** Listener mode: who listens to the song (most first) and who voted for whom. */
+  listener?: {
+    /** The player(s) with the highest weight — a vote for any of them scores. */
+    answerIds: string[];
+    listeners: Array<SongListener & { playerName: string }>;
+    votes: ListenerVote[];
+  } | null;
 }
 
 export interface SnippetPlayerResult {
@@ -188,6 +237,9 @@ export interface SnippetPlayerResult {
   playerName: string;
   /** Snippet length (seconds) at which they named the song; null = never. */
   solvedAtSec: number | null;
+  /** Snippet length at which they found the artist / title; null = never. */
+  artistAtSec: number | null;
+  titleAtSec: number | null;
   points: number;
   lastArtist: string;
   lastTitle: string;
@@ -218,6 +270,7 @@ export type MatchPhase =
   | 'evaluating'
   | 'buzzer'
   | 'snippet'
+  | 'listener'
   | 'reveal_vote'
   | 'round_result'
   | 'finished';
@@ -248,6 +301,8 @@ export interface Card {
    * whose artist field lists several artists). Defaults to artist + title.
    */
   previewQuery?: string;
+  /** Listener mode: the lobby players who have this song in their history, most-listened first. */
+  listeners?: SongListener[];
 }
 
 export interface PlacedCard {

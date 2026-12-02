@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import AudioPlayer from './AudioPlayer';
+import ArtistSearchInput from './ArtistSearchInput';
 import SnippetPlayer, { formatSnippetSec } from './SnippetPlayer';
-import type { Song, Player, BuzzerState, SnippetState, RoundReveal, PlaybackState, BuzzAttempt } from '../types';
+import type {
+  Song, Player, BuzzerState, SnippetState, SnippetFeedback, ListenerState, RoundReveal, PlaybackState, BuzzAttempt,
+} from '../types';
 
-// Ansichten der beiden Modi, in denen alle gleichzeitig raten (Buzzer und
-// Snippet). Die Zustandsmaschine dahinter lebt im MatchRoom-DO — hier wird
-// nur dargestellt und weitergereicht.
+// Ansichten der Modi, in denen alle gleichzeitig raten (Buzzer, Snippet und
+// „Wessen Song?“). Die Zustandsmaschine dahinter lebt im MatchRoom-DO — hier
+// wird nur dargestellt und weitergereicht.
 
 // ─── Buzzer ───────────────────────────────────────────────────
 
@@ -282,7 +286,7 @@ export function SnippetRound({ card, snippet, players, selfId, secondsLeft, onGu
 
       {solved ? (
         <div style={{ textAlign: 'center', color: 'var(--green)', fontWeight: 700 }}>
-          ✓ Erkannt bei {formatSnippetSec(snippet.stages[solved.stage])} — +{solved.points} Punkte!
+          ✓ Komplett erkannt bei {formatSnippetSec(snippet.stages[solved.stage])} — +{solved.points} Punkte!
           {waitingFor.length > 0 && (
             <div style={{ color: 'var(--muted)', fontWeight: 500, fontSize: '0.8rem', marginTop: 4 }}>
               Warte auf {waitingFor.map((p) => p.name).join(', ')}…
@@ -300,13 +304,11 @@ export function SnippetRound({ card, snippet, players, selfId, secondsLeft, onGu
         <div style={{ display: 'grid', gap: 10 }}>
           {feedback && <div style={{ textAlign: 'center', fontSize: '0.8rem' }}><FeedbackLine feedback={feedback} /></div>}
           <div className="grid-2">
-            <input
-              className="text-input"
-              placeholder="Interpret / Band"
+            <ArtistSearchInput
               value={artist}
               readOnly={!!feedback?.artistCorrect}
-              onChange={(e) => setArtist(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !nothingTyped) void send(); }}
+              onChange={setArtist}
+              onSubmit={() => { if (!nothingTyped) void send(); }}
               style={feedback?.artistCorrect ? { borderColor: 'var(--green)', color: 'var(--green)' } : undefined}
             />
             <input
@@ -335,14 +337,16 @@ export function SnippetRound({ card, snippet, players, selfId, secondsLeft, onGu
           {players.map((p) => {
             const s = snippet.solved[p.id];
             const done = snippet.guessed.includes(p.id);
+            const half = !s && (snippet.feedback[p.id]?.points ?? 0) > 0;
             return (
               <span key={p.id} style={{
                 fontSize: '0.72rem', padding: '4px 10px', borderRadius: 999,
                 border: '1px solid var(--line)',
-                color: s ? 'var(--green)' : done ? 'var(--ink)' : 'var(--dim)',
+                color: s ? 'var(--green)' : half ? 'var(--gold)' : done ? 'var(--ink)' : 'var(--dim)',
                 background: s ? 'rgba(30,215,96,0.1)' : 'transparent',
               }}>
                 {p.name}{p.id === selfId ? ' (du)' : ''} {s ? `✓ ${formatSnippetSec(snippet.stages[s.stage])}` : done ? '✎' : '…'}
+                {half && ' ½'}
               </span>
             );
           })}
@@ -352,19 +356,115 @@ export function SnippetRound({ card, snippet, players, selfId, secondsLeft, onGu
   );
 }
 
+/** Artist and title score separately — each with the points of the current stage. */
 function pointsLabel(stage: number): string {
   const points = [5, 4, 3, 2, 1][stage] ?? 1;
-  return `${points} ${points === 1 ? 'Punkt' : 'Punkte'}`;
+  return `je ${points} ${points === 1 ? 'Punkt' : 'Punkte'} für Interpret und Titel`;
 }
 
-function FeedbackLine({ feedback }: { feedback: SnippetState['feedback'][string] }) {
+function FeedbackLine({ feedback }: { feedback: SnippetFeedback }) {
   const mark = (ok: boolean) => (ok ? '✓' : '✗');
   return (
     <span>
       Dein letzter Tipp: Interpret <strong style={{ color: feedback.artistCorrect ? 'var(--green)' : 'var(--red)' }}>{mark(feedback.artistCorrect)}</strong>
       {' · '}
       Titel <strong style={{ color: feedback.titleCorrect ? 'var(--green)' : 'var(--red)' }}>{mark(feedback.titleCorrect)}</strong>
+      {feedback.points > 0 && <> · bisher <strong style={{ color: 'var(--lime)' }}>+{feedback.points}</strong></>}
     </span>
+  );
+}
+
+// ─── Wessen Song? ─────────────────────────────────────────────
+
+interface ListenerRoundProps {
+  card: Song;
+  listener: ListenerState;
+  players: Player[];
+  selfId: string | null;
+  /** The song itself, shown openly (rendered by GameScreen). */
+  songCard: ReactNode;
+  /** The player whose turn it is controls the shared playback. */
+  isController: boolean;
+  playback: PlaybackState | null;
+  onTransport?: (playing: boolean, positionSec: number) => void;
+  secondsLeft: number | null;
+  onVote: (targetId: string) => Promise<void>;
+}
+
+export function ListenerRound({
+  card, listener, players, selfId, songCard, isController, playback, onTransport, secondsLeft, onVote,
+}: ListenerRoundProps) {
+  const [sending, setSending] = useState<string | null>(null);
+  const myVote = selfId ? listener.votes[selfId] : undefined;
+  const waitingFor = players.filter((p) => !listener.votes[p.id]);
+
+  const vote = async (targetId: string) => {
+    if (sending || myVote) return;
+    setSending(targetId);
+    try {
+      await onVote(targetId);
+    } finally {
+      setSending(null);
+    }
+  };
+
+  return (
+    <div className="slam-in panel" style={{
+      padding: 20, display: 'grid', gap: 14,
+      background: 'linear-gradient(150deg, rgba(255,214,10,0.09), var(--bg-2) 60%)',
+      border: '1px solid rgba(255,214,10,0.35)',
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <span className="display" style={{ color: 'var(--gold)', fontSize: '0.9rem' }}>🕵️ Wer hört diesen Song am meisten?</span>
+        {secondsLeft !== null && (
+          <span className="display" style={{
+            fontSize: '1.2rem', fontVariantNumeric: 'tabular-nums',
+            color: secondsLeft <= 10 ? 'var(--red)' : 'var(--ink)',
+          }}>{secondsLeft}s</span>
+        )}
+      </div>
+
+      {songCard}
+
+      <AudioPlayer
+        previewUrl={card.previewUrl}
+        isController={isController}
+        remotePlayback={isController ? null : playback}
+        onTransport={onTransport}
+      />
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
+        {players.map((p) => {
+          const chosen = myVote === p.id;
+          return (
+            <button
+              key={p.id}
+              onClick={() => void vote(p.id)}
+              disabled={!selfId || !!myVote || !!sending}
+              className="btn-ghost"
+              style={{
+                padding: '12px 10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                border: chosen ? '2px solid var(--gold)' : undefined,
+                background: chosen ? 'rgba(255,214,10,0.14)' : undefined,
+                color: chosen ? 'var(--gold)' : undefined,
+                opacity: myVote && !chosen ? 0.5 : 1,
+              }}
+            >
+              <span style={{ fontSize: 18 }}>{p.avatar}</span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {sending === p.id ? <span className="spinner" /> : p.name}{p.id === selfId ? ' (du)' : ''}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '0.8rem' }}>
+        {myVote
+          ? `✓ Stimme abgegeben${waitingFor.length ? ` — warte auf ${waitingFor.map((p) => p.name).join(', ')}…` : ''}`
+          : 'Tipp auf die Person, die den Song am meisten hört — du darfst auch dich selbst wählen.'}
+      </div>
+    </div>
   );
 }
 
@@ -402,7 +502,7 @@ export function SharedRevealDetails({ result, selfId }: { result: RoundReveal; s
               {r.playerName}{r.playerId === selfId ? ' (du)' : ''}
             </strong>
             <span style={{ color: 'var(--muted)', fontSize: '0.78rem' }}>
-              {r.solvedAtSec !== null ? `erkannt bei ${formatSnippetSec(r.solvedAtSec)}` : 'nicht erkannt'}
+              {snippetResultLabel(r.artistAtSec ?? r.solvedAtSec ?? null, r.titleAtSec ?? r.solvedAtSec ?? null)}
             </span>
             <span className="display" style={{
               marginLeft: 'auto', fontSize: '0.95rem',
@@ -416,12 +516,72 @@ export function SharedRevealDetails({ result, selfId }: { result: RoundReveal; s
     );
   }
 
+  if (result.mode === 'listener' && result.listener) {
+    const { answerIds, listeners, votes } = result.listener;
+    const maxWeight = listeners[0]?.weight ?? 1;
+    const nameOf = (id: string) => listeners.find((l) => l.playerId === id)?.playerName
+      ?? votes.find((v) => v.playerId === id)?.playerName ?? '?';
+    return (
+      <div style={{ display: 'grid', gap: 10 }}>
+        <div style={{ textAlign: 'center', color: 'var(--gold)', fontWeight: 600 }}>
+          {answerIds.length === 0
+            ? 'Niemand von euch hat den Song in der History.'
+            : answerIds.length === 1
+              ? (answerIds[0] === selfId ? '👑 Du hörst ihn am meisten!' : `👑 ${nameOf(answerIds[0])} hört ihn am meisten!`)
+              : `👑 Gleichstand: ${answerIds.map(nameOf).join(' & ')}`}
+        </div>
+        <div style={{ display: 'grid', gap: 6 }}>
+          {listeners.map((l) => (
+            <div key={l.playerId} style={{ display: 'grid', gridTemplateColumns: 'minmax(70px, auto) 1fr', alignItems: 'center', gap: 10 }}>
+              <strong style={{ color: answerIds.includes(l.playerId) ? 'var(--gold)' : 'var(--ink)', fontSize: '0.82rem' }}>
+                {answerIds.includes(l.playerId) && '👑 '}{l.playerName}{l.playerId === selfId ? ' (du)' : ''}
+              </strong>
+              <div style={{ height: 8, borderRadius: 4, background: 'rgba(244,241,255,0.08)', overflow: 'hidden' }}>
+                <div style={{
+                  height: '100%', borderRadius: 4,
+                  width: `${Math.max(6, (l.weight / maxWeight) * 100)}%`,
+                  background: answerIds.includes(l.playerId) ? 'var(--gold)' : 'var(--cyan)',
+                }} />
+              </div>
+            </div>
+          ))}
+          {listeners.length === 1 && (
+            <div style={{ color: 'var(--dim)', fontSize: '0.72rem', textAlign: 'center' }}>Sonst hat ihn niemand in der History.</div>
+          )}
+        </div>
+        {votes.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
+            {votes.map((v) => (
+              <span key={v.playerId} style={{
+                fontSize: '0.72rem', padding: '4px 10px', borderRadius: 999,
+                border: v.correct ? '1px solid rgba(30,215,96,0.35)' : '1px solid var(--line)',
+                color: v.correct ? 'var(--green)' : 'var(--muted)',
+              }}>
+                {v.correct ? '✓' : '✗'} {v.playerName} → {nameOf(v.targetId)}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return null;
+}
+
+function snippetResultLabel(artistAtSec: number | null, titleAtSec: number | null): string {
+  if (artistAtSec === null && titleAtSec === null) return 'nicht erkannt';
+  if (artistAtSec !== null && artistAtSec === titleAtSec) return `erkannt bei ${formatSnippetSec(artistAtSec)}`;
+  return [
+    artistAtSec !== null && `Interpret bei ${formatSnippetSec(artistAtSec)}`,
+    titleAtSec !== null && `Titel bei ${formatSnippetSec(titleAtSec)}`,
+  ].filter(Boolean).join(' · ');
 }
 
 /** Points the viewing player earned in a shared-mode reveal (for the reveal sound). */
 export function ownSharedPoints(result: RoundReveal, selfId: string | null): number {
   if (result.mode === 'buzzer') return result.buzz?.winnerId && result.buzz.winnerId === selfId ? 1 : 0;
   if (result.mode === 'snippet') return result.snippetResults?.find((r) => r.playerId === selfId)?.points ?? 0;
+  if (result.mode === 'listener') return result.listener?.votes.some((v) => v.playerId === selfId && v.correct) ? 1 : 0;
   return result.points;
 }

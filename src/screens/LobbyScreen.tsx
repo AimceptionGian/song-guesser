@@ -50,8 +50,16 @@ const GAME_MODE_INFO: Array<{ mode: GameMode; emoji: string; label: string; shor
     emoji: '⏱️',
     label: 'Snippet',
     short: '0,1 s bis 15 s',
-    rules: 'Alle raten gleichzeitig, erst nach 0,1 s, dann 0,5 · 2 · 8 · 15 s. Je kürzer der Ausschnitt beim Treffer (Interpret + Titel), desto mehr Punkte: 5 · 4 · 3 · 2 · 1.',
+    rules: 'Alle raten gleichzeitig, erst nach 0,1 s, dann 0,5 · 2 · 8 · 15 s. Interpret und Titel zählen einzeln: je kürzer der Ausschnitt beim Treffer, desto mehr Punkte, je 5 · 4 · 3 · 2 · 1.',
     accent: 'var(--cyan)',
+  },
+  {
+    mode: 'listener',
+    emoji: '🕵️',
+    label: 'Wessen Song?',
+    short: 'Wer hört ihn am meisten',
+    rules: 'Ein Song aus euren Spotify-Verläufen läuft. Alle tippen, wer aus der Lobby ihn am meisten hört (oder als Einziger). Richtig getippt: 1 Punkt. Die Kategorie spielt hier keine Rolle; mindestens zwei müssen Spotify verbunden haben.',
+    accent: 'var(--orange)',
   },
 ];
 
@@ -94,6 +102,7 @@ export default function LobbyScreen() {
   const [spotifyClientId, setSpotifyClientId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>(DEFAULT_CATEGORY);
   const [categoryAvailability, setCategoryAvailability] = useState<Record<string, CategoryAvailability>>({});
+  const [modeAvailability, setModeAvailability] = useState<Partial<Record<GameMode, CategoryAvailability>>>({});
   const [playersWithHistory, setPlayersWithHistory] = useState<string[]>([]);
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('idle');
   // The auto-imported cache predates the richer history sync
@@ -123,6 +132,7 @@ export default function LobbyScreen() {
         });
         setSelectedCategory(lobby.category ?? DEFAULT_CATEGORY);
         setCategoryAvailability(lobby.categoryAvailability ?? {});
+        setModeAvailability(lobby.modeAvailability ?? {});
         setPlayersWithHistory(lobby.playersWithHistory ?? []);
         // If host started the game, auto-navigate
         if (lobby.state === 'starting' || lobby.state === 'in_game') {
@@ -608,7 +618,7 @@ export default function LobbyScreen() {
         {/* Spielmodus */}
         <section className="fade-up lobby-section lobby-mode" style={{ animationDelay: '0.12s' }}>
           <SectionHeading index="02" title={isHost ? 'Spielmodus wählen' : 'Spielmodus'} />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
             {GAME_MODE_INFO.map((m) => {
               const selected = (lobbySettings?.gameMode ?? 'timeline') === m.mode;
               return (
@@ -643,6 +653,12 @@ export default function LobbyScreen() {
           </div>
           <div className="panel-inset" style={{ marginTop: 8, padding: '9px 12px', color: 'var(--muted)', fontSize: '0.74rem', lineHeight: 1.5 }}>
             {GAME_MODE_INFO.find((m) => m.mode === (lobbySettings?.gameMode ?? 'timeline'))?.rules}
+            {(() => {
+              const avail = modeAvailability[lobbySettings?.gameMode ?? 'timeline'];
+              return avail && !avail.eligible && avail.reason
+                ? <div style={{ color: 'var(--orange)', marginTop: 6 }}>⚠ {avail.reason}</div>
+                : null;
+            })()}
           </div>
         </section>
 

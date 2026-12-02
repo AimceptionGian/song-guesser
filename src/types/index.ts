@@ -48,6 +48,8 @@ export interface GameState {
   buzzer?: BuzzerState | null;
   /** Set while phase is 'snippet' (snippet mode). */
   snippet?: SnippetState | null;
+  /** Set while phase is 'listener' (listener mode). */
+  listener?: ListenerState | null;
   /** Set while phase is 'reveal_vote' (speak mode). */
   voting?: VoteState | null;
   /** Server clock at response time — for drift-free countdowns. */
@@ -56,8 +58,8 @@ export interface GameState {
 
 export type GuessMode = 'type' | 'speak';
 
-/** timeline: Zug um Zug mit Jahr · buzzer: alle hören, wer zuerst buzzert · snippet: immer längere Ausschnitte */
-export type GameMode = 'timeline' | 'buzzer' | 'snippet';
+/** timeline: Zug um Zug mit Jahr · buzzer: alle hören, wer zuerst buzzert · snippet: immer längere Ausschnitte · listener: wer hört den Song am meisten */
+export type GameMode = 'timeline' | 'buzzer' | 'snippet' | 'listener';
 
 export interface MatchSettings {
   gameMode?: GameMode;
@@ -92,16 +94,43 @@ export interface SnippetState {
   deadline: number;
   guessed: string[];
   solved: Record<string, { stage: number; points: number }>;
-  feedback: Record<string, { artist: string; title: string; artistCorrect: boolean; titleCorrect: boolean }>;
+  feedback: Record<string, SnippetFeedback>;
+}
+
+/** A player's progress on the current snippet song; artist and title score separately. */
+export interface SnippetFeedback {
+  artist: string;
+  title: string;
+  artistCorrect: boolean;
+  titleCorrect: boolean;
+  artistStage: number | null;
+  titleStage: number | null;
+  points: number;
 }
 
 export interface SnippetPlayerResult {
   playerId: string;
   playerName: string;
   solvedAtSec: number | null;
+  artistAtSec: number | null;
+  titleAtSec: number | null;
   points: number;
   lastArtist: string;
   lastTitle: string;
+}
+
+export interface ListenerState {
+  deadline: number;
+  /** voter id → the player they voted for */
+  votes: Record<string, string>;
+}
+
+export interface ListenerReveal {
+  /** The top listener(s): a vote for any of them scores. */
+  answerIds: string[];
+  /** Everyone in the lobby with the song in their history, most-listened first. */
+  listeners: Array<{ playerId: string; playerName: string; weight: number }>;
+  votes: Array<{ playerId: string; playerName: string; targetId: string; correct: boolean }>;
 }
 
 export interface VoteState {
@@ -141,6 +170,7 @@ export interface RoundReveal {
   mode?: GameMode;
   buzz?: { winnerId: string | null; winnerName: string | null; attempts: BuzzAttempt[] } | null;
   snippetResults?: SnippetPlayerResult[] | null;
+  listener?: ListenerReveal | null;
 }
 
 export interface RoundResult {

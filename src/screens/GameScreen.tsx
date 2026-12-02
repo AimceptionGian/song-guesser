@@ -4,11 +4,11 @@ import Timeline from '../components/Timeline';
 import type { PlacedCardInfo } from '../components/Timeline';
 import AudioPlayer from '../components/AudioPlayer';
 import Scoreboard from '../components/Scoreboard';
-import { BuzzerRound, SnippetRound, SharedRevealDetails, ownSharedPoints } from '../components/SharedRounds';
+import { BuzzerRound, SnippetRound, ListenerRound, SharedRevealDetails, ownSharedPoints } from '../components/SharedRounds';
 import { MIN_YEAR, MAX_YEAR } from '../constants';
 import { api, getLobbySession, clearLobbySession } from '../services/api-client';
 import { sfx, isSfxMuted, setSfxMuted } from '../services/sfx';
-import type { Song, Player, LiveInput, PlaybackState, RoundReveal, MatchSettings, BuzzerState, SnippetState, VoteState } from '../types';
+import type { Song, Player, LiveInput, PlaybackState, RoundReveal, MatchSettings, BuzzerState, SnippetState, ListenerState, VoteState } from '../types';
 
 /** Wie lange die Track-Nummer stehen bleibt, bevor der Vorhang aufgeht. */
 const INTRO_HOLD_MS = 1100;
@@ -25,9 +25,9 @@ const INTRO_LOADING_TIMEOUT_MS = 15000;
 type IntroStage = 'loading' | 'reveal' | 'leaving';
 
 /** Phases in which a song is on the table (one per game mode). */
-const CARD_PHASES = new Set(['guessing', 'buzzer', 'snippet']);
+const CARD_PHASES = new Set(['guessing', 'buzzer', 'snippet', 'listener']);
 /** Everyone races in these phases — poll faster so a buzz shows up quickly. */
-const FAST_POLL_PHASES = new Set(['buzzer', 'snippet']);
+const FAST_POLL_PHASES = new Set(['buzzer', 'snippet', 'listener']);
 const POLL_MS = 1500;
 const FAST_POLL_MS = 600;
 
@@ -74,6 +74,7 @@ export default function GameScreen() {
   const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
   const [buzzer, setBuzzer] = useState<BuzzerState | null>(null);
   const [snippet, setSnippet] = useState<SnippetState | null>(null);
+  const [listener, setListener] = useState<ListenerState | null>(null);
   const [voting, setVoting] = useState<VoteState | null>(null);
   // Server-clock offset (serverNow - clientNow) so countdowns don't drift
   const clockOffsetRef = useRef(0);
@@ -188,6 +189,7 @@ export default function GameScreen() {
     setTurnDeadline((state.turnDeadline as number | undefined) ?? null);
     setBuzzer((state.buzzer as BuzzerState | undefined) ?? null);
     setSnippet((state.snippet as SnippetState | undefined) ?? null);
+    setListener((state.listener as ListenerState | undefined) ?? null);
     setVoting((state.voting as VoteState | undefined) ?? null);
     if (typeof state.serverNow === 'number') {
       clockOffsetRef.current = state.serverNow - Date.now();
@@ -269,6 +271,7 @@ export default function GameScreen() {
     phase === 'guessing' ? turnDeadline
     : phase === 'buzzer' ? (buzzer?.winnerId ? buzzer?.answerDeadline : buzzer?.openUntil) ?? null
     : phase === 'snippet' ? snippet?.deadline ?? null
+    : phase === 'listener' ? listener?.deadline ?? null
     : phase === 'reveal_vote' ? voting?.deadline ?? null
     : null;
 
@@ -564,6 +567,16 @@ export default function GameScreen() {
     } catch { /* poll will catch up */ }
   }, [gameCode, actorId, syncState]);
 
+  // ─── Listener vote ───
+  const handleListenerVote = useCallback(async (targetId: string) => {
+    if (!gameCode || !actorId) return;
+    sfx.click();
+    try {
+      const res = await api.listenerVote(gameCode, { playerId: actorId, targetId });
+      if (res.state) syncState(res.state);
+    } catch { /* poll will catch up */ }
+  }, [gameCode, actorId, syncState]);
+
   // ─── Speak mode vote ───
   const handleSendVote = useCallback(async () => {
     if (!gameCode || !selfId || !myVote) return;
@@ -749,6 +762,27 @@ export default function GameScreen() {
           />
         )}
 
+        {/* ─── Wessen Song?: alle tippen, wer den Song am meisten hört ─── */}
+        {phase === 'listener' && listener && currentCard && (
+          <ListenerRound
+            card={currentCard}
+            listener={listener}
+            players={players}
+            selfId={actorId}
+            songCard={<SongRevealCard song={currentCard} />}
+            isController={isMyTurn}
+            playback={playback}
+            onTransport={
+              isMyTurn && selfId && gameCode
+                ? (playing, positionSec) =>
+                    api.sendPlayback(gameCode, { playerId: selfId, playing, positionSec }).catch(() => {})
+                : undefined
+            }
+            secondsLeft={secondsLeft}
+            onVote={handleListenerVote}
+          />
+        )}
+
         {/* ─── Speak-Mode: die anderen bewerten die Ansage ─── */}
         {phase === 'reveal_vote' && roundResult && (
           <div
@@ -873,7 +907,7 @@ export default function GameScreen() {
         )}
 
         {/* Timeline — Zuschauer sehen die Live-Position des aktiven Spielers.
-            Buzzer und Snippet kennen kein Jahr, also auch keine Timeline. */}
+            Die geteilten Modi kennen kein Jahr, also auch keine Timeline. */}
         {!sharedMode && (
           <div style={isMyTurn ? undefined : { pointerEvents: 'none', opacity: 0.85 }}>
             <Timeline
@@ -976,7 +1010,7 @@ export default function GameScreen() {
         )}
 
         {/* Karte-ziehen-Button (nur wenn keine Karte aktiv ist und das Spiel läuft) */}
-        {!currentCard && phase !== 'round_result' && phase !== 'buzzer' && phase !== 'snippet' && phase !== 'reveal_vote' && phase !== 'finished' && round <= totalRounds && (isMyTurn ? (
+        {!currentCard && phase !== 'round_result' && phase !== 'buzzer' && phase !== 'snippet' && phase !== 'listener' && phase !== 'reveal_vote' && phase !== 'finished' && round <= totalRounds && (isMyTurn ? (
           <button
             onClick={handleDrawCard}
             disabled={isLoading}
