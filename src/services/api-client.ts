@@ -91,10 +91,11 @@ export interface HistoryTrackDto {
   weight?: number;
 }
 
-export interface ArtistSuggestion {
+export interface TrackSuggestion {
   id: string;
-  name: string;
-  picture: string | null;
+  artist: string;
+  title: string;
+  cover: string | null;
 }
 
 // ─── Lobby session persistence (survives OAuth redirects and reloads) ───
@@ -348,8 +349,8 @@ export const api = {
   },
 
   /** Artist suggestions for the guess inputs (Deezer, via the worker) */
-  searchArtists(q: string): Promise<{ artists: ArtistSuggestion[] }> {
-    return apiFetch('/search/artists', { params: { q } });
+  searchTracks(q: string): Promise<{ tracks: TrackSuggestion[] }> {
+    return apiFetch('/search/tracks', { params: { q } });
   },
 
   /** Speak mode: vote whether the guesser said artist/title correctly */

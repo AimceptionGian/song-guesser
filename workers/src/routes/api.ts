@@ -272,21 +272,33 @@ api.get('/catalog/track/:id', async (c) => {
  * CORS headers; iTunes is not used since it rate-limits Worker IPs. Answers
  * are cached at the edge, and any failure is just "no suggestions".
  */
-api.get('/search/artists', async (c) => {
+// Song suggestions for the snippet guess field (Deezer has no CORS, so the
+// worker proxies). Typing an artist lists their songs; title_short drops
+// version suffixes like "(Remastered 2011)" so a pick matches the card title.
+api.get('/search/tracks', async (c) => {
   const q = (c.req.query('q') ?? '').trim();
-  if (q.length < 2) return c.json({ artists: [] });
+  if (q.length < 2) return c.json({ tracks: [] });
   try {
     const res = await fetch(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(q.slice(0, 80))}&limit=8`,
+      `https://api.deezer.com/search?q=${encodeURIComponent(q.slice(0, 80))}&limit=8`,
       { cf: { cacheTtl: 86_400, cacheEverything: true } }
     );
-    if (!res.ok) return c.json({ artists: [] });
-    const data = await res.json() as { data?: Array<{ id: number; name: string; picture_small?: string }> };
-    const artists = (data.data ?? []).map((a) => ({ id: String(a.id), name: a.name, picture: a.picture_small ?? null }));
-    return c.json({ artists });
+    if (!res.ok) return c.json({ tracks: [] });
+    const data = await res.json() as {
+      data?: Array<{ id: number; title: string; title_short?: string; artist?: { name?: string }; album?: { cover_small?: string } }>;
+    };
+    const tracks = (data.data ?? [])
+      .filter((t) => t.artist?.name)
+      .map((t) => ({
+        id: String(t.id),
+        artist: t.artist!.name!,
+        title: t.title_short || t.title,
+        cover: t.album?.cover_small ?? null,
+      }));
+    return c.json({ tracks });
   } catch (err) {
-    console.warn('[search/artists] lookup failed:', err);
-    return c.json({ artists: [] });
+    console.warn('[search/tracks] lookup failed:', err);
+    return c.json({ tracks: [] });
   }
 });
 

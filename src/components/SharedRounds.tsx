@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import AudioPlayer from './AudioPlayer';
-import ArtistSearchInput from './ArtistSearchInput';
+import SongSearchInput from './SongSearchInput';
+import type { SongPick } from './SongSearchInput';
 import SnippetPlayer, { formatSnippetSec } from './SnippetPlayer';
 import type {
   Song, Player, BuzzerState, SnippetState, SnippetFeedback, ListenerState, RoundReveal, PlaybackState, BuzzAttempt,
@@ -218,27 +219,30 @@ interface SnippetRoundProps {
 
 export function SnippetRound({ card, snippet, players, selfId, secondsLeft, onGuess }: SnippetRoundProps) {
   const feedback = selfId ? snippet.feedback[selfId] : undefined;
-  const [artist, setArtist] = useState('');
-  const [title, setTitle] = useState('');
+  const [query, setQuery] = useState('');
+  const [pick, setPick] = useState<SongPick | null>(null);
   const [sending, setSending] = useState(false);
 
   const solved = selfId ? snippet.solved[selfId] : undefined;
   const guessed = !!selfId && snippet.guessed.includes(selfId);
   const durationSec = snippet.stages[snippet.stage];
 
-  // What a player already got right stays right — show it, don't ask again
+  // Every stage starts with an empty search
   useEffect(() => {
-    if (feedback?.artistCorrect) setArtist(feedback.artist);
-    if (feedback?.titleCorrect) setTitle(feedback.title);
-  }, [feedback?.artistCorrect, feedback?.titleCorrect, feedback?.artist, feedback?.title]);
+    setQuery('');
+    setPick(null);
+  }, [snippet.stage]);
 
+  // A picked song splits into artist and title. Free text (no pick) is checked
+  // against both; what was already found stays found on the server.
   const send = async (pass = false) => {
     if (sending) return;
     setSending(true);
     try {
+      const text = query.trim();
       await onGuess({
-        artist: feedback?.artistCorrect ? '' : artist.trim(),
-        title: feedback?.titleCorrect ? '' : title.trim(),
+        artist: pick ? pick.artist : text,
+        title: pick ? pick.title : text,
         pass,
       });
     } finally {
@@ -246,7 +250,7 @@ export function SnippetRound({ card, snippet, players, selfId, secondsLeft, onGu
     }
   };
 
-  const nothingTyped = !(feedback?.artistCorrect ? '' : artist.trim()) && !(feedback?.titleCorrect ? '' : title.trim());
+  const nothingTyped = !query.trim();
   const open = players.filter((p) => !snippet.solved[p.id]);
   const waitingFor = open.filter((p) => !snippet.guessed.includes(p.id));
 
@@ -303,24 +307,18 @@ export function SnippetRound({ card, snippet, players, selfId, secondsLeft, onGu
       ) : (
         <div style={{ display: 'grid', gap: 10 }}>
           {feedback && <div style={{ textAlign: 'center', fontSize: '0.8rem' }}><FeedbackLine feedback={feedback} /></div>}
-          <div className="grid-2">
-            <ArtistSearchInput
-              value={artist}
-              readOnly={!!feedback?.artistCorrect}
-              onChange={setArtist}
-              onSubmit={() => { if (!nothingTyped) void send(); }}
-              style={feedback?.artistCorrect ? { borderColor: 'var(--green)', color: 'var(--green)' } : undefined}
-            />
-            <input
-              className="text-input"
-              placeholder="Songtitel"
-              value={title}
-              readOnly={!!feedback?.titleCorrect}
-              onChange={(e) => setTitle(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !nothingTyped) void send(); }}
-              style={feedback?.titleCorrect ? { borderColor: 'var(--green)', color: 'var(--green)' } : undefined}
-            />
-          </div>
+          {(feedback?.artistCorrect || feedback?.titleCorrect) && (
+            <div style={{ textAlign: 'center', fontSize: '0.8rem', color: 'var(--green)' }}>
+              Schon gefunden: {feedback.artistCorrect ? 'Interpret ✓' : ''}{feedback.artistCorrect && feedback.titleCorrect ? ' · ' : ''}{feedback.titleCorrect ? 'Titel ✓' : ''}
+              <span style={{ color: 'var(--muted)' }}> — jetzt noch {feedback.artistCorrect ? 'der Titel' : 'der Interpret'}</span>
+            </div>
+          )}
+          <SongSearchInput
+            value={query}
+            onChange={setQuery}
+            onPick={setPick}
+            onSubmit={() => { if (!nothingTyped) void send(); }}
+          />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
             <button onClick={() => void send()} disabled={sending || nothingTyped} className="btn-primary">
               {sending ? <><span className="spinner" /> …</> : 'Tipp abgeben ✓'}
