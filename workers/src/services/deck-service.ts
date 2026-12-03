@@ -1,6 +1,6 @@
 import { catalogService } from './catalog-service';
 import { enrichTrackYears } from './spotify-year-service';
-import { buildCategoryPool, getCategoryDefinition, minPoolFor, DEFAULT_CATEGORY } from './category-service';
+import { buildCategoryPool, buildSharedPools, getCategoryDefinition, minPoolFor, DEFAULT_CATEGORY } from './category-service';
 import { songKey } from './song-key';
 import { buildListenerPool, balanceByTopListener, MIN_LISTENER_POOL } from './listener-service';
 import type { ListenerSong } from './listener-service';
@@ -308,31 +308,35 @@ export async function buildHistoryDeck(
   // repeats even harder than the curated one without the recency ranking.
   const rank = (tracks: HistoryTrack[]) =>
     orderByFreshness(tracks, (t) => trackKey(t.artist, t.title), recency);
-  // In "Alle kennen ihn" every player knows every song, so there is nothing
-  // to balance; the other categories deal each player an equal share.
-  const picked = category === 'heard_by_all'
-    ? rank(pool).slice(0, deckSize)
-    : pickBalancedByPlayer(pool, histories, playerIds, rank, deckSize);
-  const cards = spreadArtists(shuffle(picked.map(cardFromHistoryTrack)));
-
-  // The intersection behind "Alle kennen ihn" is usually smaller than a
-  // match needs. Topping it up with songs at least one player knows keeps
-  // the deck personal; the shared songs sit at the end of the array, which
-  // is the end the match draws from, so they all come up first.
-  if (category === 'heard_by_all' && picked.length < deckSize) {
-    const taken = new Set(picked.map((t) => songKey(t.artist, t.title)));
-    const extra = pickBalancedByPlayer(
-      buildCategoryPool('heard_by_any', histories, playerIds)
-        .filter((t) => !taken.has(songKey(t.artist, t.title))),
-      histories,
-      playerIds,
-      rank,
-      deckSize - picked.length
-    );
-    return [...spreadArtists(shuffle(extra.map(cardFromHistoryTrack))), ...cards];
+  if (category !== 'heard_by_all') {
+    const picked = pickBalancedByPlayer(pool, histories, playerIds, rank, deckSize);
+    return spreadArtists(shuffle(picked.map(cardFromHistoryTrack)));
   }
 
-  return cards;
+  // "Alle kennen ihn" in tiers: songs everyone has, then songs by artists
+  // everyone listens to, then — the intersection is usually smaller than a
+  // match needs — songs at least one player knows. The match draws from the
+  // end of the array, so the most shared tier goes last and comes up first.
+  // Every player knows a shared song, so that tier needs no balancing.
+  const { songs, artistSongs } = buildSharedPools(histories, playerIds);
+  const taken = new Set<string>();
+  const tiers: HistoryTrack[][] = [];
+  const take = (tracks: HistoryTrack[]) => {
+    tracks.forEach((t) => taken.add(songKey(t.artist, t.title)));
+    tiers.unshift(tracks);
+  };
+  const remaining = () => deckSize - taken.size;
+  const untaken = (tracks: HistoryTrack[]) => tracks.filter((t) => !taken.has(songKey(t.artist, t.title)));
+
+  take(rank(songs).slice(0, deckSize));
+  if (remaining() > 0) {
+    take(pickBalancedByPlayer(untaken(artistSongs), histories, playerIds, rank, remaining()));
+  }
+  if (remaining() > 0) {
+    const anyone = untaken(buildCategoryPool('heard_by_any', histories, playerIds));
+    take(pickBalancedByPlayer(anyone, histories, playerIds, rank, remaining()));
+  }
+  return tiers.flatMap((tier) => spreadArtists(shuffle(tier.map(cardFromHistoryTrack))));
 }
 
 /**

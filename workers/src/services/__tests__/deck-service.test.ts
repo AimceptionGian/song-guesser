@@ -404,6 +404,36 @@ describe('deck-service', () => {
     });
   });
 
+  describe('buildHistoryDeck — heard_by_all tiers', () => {
+    const track = (id: string, artist: string, title: string) => ({
+      id, title, artist, playedAt: new Date().toISOString(), source: 'spotify' as const, year: 2001,
+    });
+
+    it('draws shared songs first, then songs by shared artists, then the rest', async () => {
+      const shared = Array.from({ length: 3 }, (_, i) => track(`s${i}`, `Shared Artist ${i}`, `Shared ${i}`));
+      const byShared = (p: string) => Array.from({ length: 3 }, (_, i) => track(`${p}x${i}`, 'Queen', `Queen ${p} ${i}`));
+      const only = (p: string) => Array.from({ length: 20 }, (_, i) => track(`${p}o${i}`, `Solo ${p} ${i}`, `Only ${p} ${i}`));
+      vi.spyOn(historyStore.DurableObjectHistoryStore.prototype, 'getHistories').mockResolvedValueOnce({
+        p1: [...shared, ...byShared('A'), ...only('A')],
+        p2: [...shared, ...byShared('B'), ...only('B')],
+      });
+
+      const lobby = makeLobby({
+        players: [
+          { id: 'p1', name: 'A', avatar: '', joinedAt: 0 },
+          { id: 'p2', name: 'B', avatar: '', joinedAt: 0 },
+        ],
+      });
+      const deck = await buildHistoryDeck(NO_SPOTIFY_ENV, lobby, 'heard_by_all', 20);
+
+      expect(deck).toHaveLength(20);
+      const drawOrder = [...deck!].reverse();
+      expect(drawOrder.slice(0, 3).every((c) => c.title.startsWith('Shared'))).toBe(true);
+      expect(drawOrder.slice(3, 9).every((c) => c.title.startsWith('Queen'))).toBe(true);
+      expect(drawOrder.slice(9).every((c) => c.title.startsWith('Only'))).toBe(true);
+    });
+  });
+
   describe('buildDeck — short history pools', () => {
     it('pads a history deck to the full match size so the match cannot run dry', async () => {
       const tracks = Array.from({ length: 12 }, (_, i) => ({

@@ -18,3 +18,8 @@
 - Context: „Einer kennt ihn“ und „Eure Top-Songs“ zogen gleichmässig aus der Vereinigung aller Verläufe. Wer mehr Songs hat (bis 500, v. a. Liked Songs), bekam entsprechend mehr Karten (Test: 20 vs. 200 Songs ergab 0–4 von 20 Karten).
 - Decision: `pickBalancedByPlayer` (deck-service) teilt reihum aus dem Pool-Anteil jedes Spielers aus; ist ein Anteil aufgebraucht, füllen die anderen auf. Gilt auch für das Auffüllen von „Alle kennen ihn“; dessen Schnittmenge selbst braucht keinen Ausgleich.
 - Consequences: Ein Song, den mehrere kennen, zählt für den, dem er zuerst zugeteilt wird. Die Reihenfolge im Deck bleibt zufällig, Serien von Songs eines Spielers sind also weiterhin möglich.
+
+## ADR 004 – „Alle kennen ihn“ zählt gemeinsame Interpreten mit (2026-12-03)
+- Context: Exakt gleiche Songs in zwei Spotify-Verläufen sind selten (live: 4 statt der nötigen 5), der Modus liess sich nie starten.
+- Decision: Der Pool hat zwei Stufen (`buildSharedPools` in category-service): Songs, die alle haben, dann Songs aus irgendeinem Verlauf, deren Hauptinterpret bei allen vorkommt. Das Deck zieht in dieser Reihenfolge und füllt danach wie bisher mit „Einer kennt ihn“-Songs auf.
+- Consequences: Der Modus ist fast immer spielbar, „alle kennen ihn“ heisst aber oft nur „alle kennen den Interpreten“. Interpreten werden über den ersten Namen verglichen (wie `songKey`), Features zählen also nur für den Hauptinterpreten.

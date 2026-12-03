@@ -15,8 +15,9 @@ export const MIN_CATEGORY_POOL = 10;
 
 /**
  * heard_by_all is an intersection and naturally much smaller than the other
- * pools. Its deck is topped up from the songs at least one player knows
- * (see deck-service), so a handful of shared songs is enough to play it.
+ * pools, even with songs by shared artists counted in (see
+ * buildSharedPools). Its deck is topped up from the songs at least one
+ * player knows (see deck-service), so a handful is enough to play it.
  */
 export const MIN_SHARED_POOL = 5;
 
@@ -51,7 +52,7 @@ const AVAILABLE_CATEGORIES: CategoryDefinition[] = [
   {
     name: 'heard_by_all',
     label: 'Alle kennen ihn',
-    description: 'Nur Songs, die in der Spotify-History von allen Spielern vorkommen',
+    description: 'Songs, die alle von euch hören – oder von Interpreten, die alle von euch hören',
     emoji: '👥',
     requiresHistory: true,
   },
@@ -68,6 +69,53 @@ export function getCategoryDefinition(name: string): CategoryDefinition | undefi
 
 export function getCategoryDescription(name: string): string {
   return getCategoryDefinition(name)?.description ?? 'Unknown category';
+}
+
+/** Primary artist of a song, normalised the same way songKey does it. */
+function artistKey(t: HistoryTrack): string {
+  return songKey(t.artist, '').split('|')[0];
+}
+
+export interface SharedPools {
+  /** Songs that are in every player's history. */
+  songs: HistoryTrack[];
+  /**
+   * Further songs (from anyone's history) whose primary artist is in every
+   * player's history. Exact song overlaps between two Spotify histories are
+   * rare (often fewer than five); shared artists are far more common.
+   */
+  artistSongs: HistoryTrack[];
+}
+
+/**
+ * The two tiers behind "Alle kennen ihn". Empty when a lobby player has no
+ * history: "everyone knows it" can't be judged for them.
+ */
+export function buildSharedPools(
+  histories: Record<string, HistoryTrack[]>,
+  allPlayerIds: string[]
+): SharedPools {
+  const empty = { songs: [], artistSongs: [] };
+  if (allPlayerIds.length === 0 || allPlayerIds.some((pid) => !histories[pid]?.length)) return empty;
+
+  const lists = allPlayerIds.map((pid) => histories[pid]);
+  const keyOf = (t: HistoryTrack) => songKey(t.artist, t.title);
+  const songSets = lists.map((tracks) => new Set(tracks.map(keyOf)));
+  const artistSets = lists.map((tracks) => new Set(tracks.map(artistKey)));
+
+  const seen = new Set<string>();
+  const songs: HistoryTrack[] = [];
+  const artistSongs: HistoryTrack[] = [];
+  for (const tracks of lists) {
+    for (const t of tracks) {
+      const key = keyOf(t);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (songSets.every((keys) => keys.has(key))) songs.push(t);
+      else if (artistSets.every((artists) => artists.has(artistKey(t)))) artistSongs.push(t);
+    }
+  }
+  return { songs, artistSongs };
 }
 
 /**
@@ -106,12 +154,9 @@ export function buildCategoryPool(
       // Union of top tracks only
       return union(playerLists, (t) => !!t.isTop);
     case 'heard_by_all': {
-      // Intersection: every lobby player must have the song in their history.
-      // Players who haven't synced make the intersection empty by definition.
-      if (allPlayerIds.some((pid) => !histories[pid]?.length)) return [];
-      const [first, ...rest] = allPlayerIds.map((pid) => histories[pid]);
-      const restKeys = rest.map((tracks) => new Set(tracks.map(keyOf)));
-      return union([first], (t) => restKeys.every((keys) => keys.has(keyOf(t))));
+      // Shared songs first, then songs by artists every player listens to
+      const { songs, artistSongs } = buildSharedPools(histories, allPlayerIds);
+      return [...songs, ...artistSongs];
     }
     default:
       return [];
@@ -152,7 +197,13 @@ export function getCategoryAvailability(
     const min = minPoolFor(def.name);
     result[def.name] = pool.length >= min
       ? { eligible: true, totalSongs: pool.length }
-      : { eligible: false, totalSongs: pool.length, reason: `Zu wenige Songs (${pool.length}/${min})` };
+      : {
+          eligible: false,
+          totalSongs: pool.length,
+          reason: def.name === 'heard_by_all'
+            ? `Zu wenig Gemeinsames: ${pool.length} von mind. ${min} Songs`
+            : `Zu wenige Songs: ${pool.length} von mind. ${min}`,
+        };
   }
 
   return result;

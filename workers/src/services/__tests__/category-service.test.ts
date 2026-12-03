@@ -106,6 +106,25 @@ describe('category-service', () => {
       expect(avail.heard_by_all.totalSongs).toBe(MIN_SHARED_POOL);
     });
 
+    it('heard_by_all: adds songs by artists every player listens to, after the shared songs', () => {
+      const pool = buildCategoryPool('heard_by_all', {
+        p1: [makeTrack('both'), makeTrack('q1', { artist: 'Queen', title: 'Bohemian Rhapsody' }), makeTrack('only1')],
+        p2: [makeTrack('both'), makeTrack('q2', { artist: 'Queen, David Bowie', title: 'Under Pressure' }), makeTrack('only2')],
+      }, ['p1', 'p2']);
+
+      expect(pool.map((t) => t.id)).toEqual(['both', 'q1', 'q2']);
+    });
+
+    it('heard_by_all: unlocks through shared artists without any shared song', () => {
+      const avail = getCategoryAvailability({
+        p1: makeTracks(MIN_SHARED_POOL, 'p1', { artist: 'Daft Punk' }),
+        p2: makeTracks(3, 'p2', { artist: 'Daft Punk' }),
+      }, ['p1', 'p2']);
+
+      expect(avail.heard_by_all.eligible).toBe(true);
+      expect(avail.heard_by_all.totalSongs).toBe(MIN_SHARED_POOL + 3);
+    });
+
     it('heard_by_all: empty when any lobby player has no history', () => {
       const pool = buildCategoryPool('heard_by_all', {
         p1: [makeTrack('a')],
