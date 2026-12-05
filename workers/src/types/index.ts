@@ -40,6 +40,12 @@ export interface Lobby {
   settings: LobbySettings;
   category: string | null;
   createdAt: number;
+  /**
+   * playerId → session token handed out on create/join. Lets host-only
+   * actions (kicking) check that the caller really is the host. Never sent
+   * to clients — see publicLobby.
+   */
+  playerTokens?: Record<string, string>;
 }
 
 export type LobbyState = 'waiting' | 'starting' | 'in_game' | 'finished';
@@ -289,6 +295,12 @@ export interface Card {
   title: string;
   artist: string;
   year: number;
+  /**
+   * The source had no release year (uploaded Spotify data carries none) and
+   * `year` is a placeholder. Looked up when the card is drawn — see
+   * resolveCardYear.
+   */
+  yearUnknown?: boolean;
   genre: string;
   emoji: string;
   /** Resolved at draw time, not at deck-build time — see preview-service. */

@@ -7,6 +7,7 @@ import type {
 import { MOCK_TRACKS, shuffleArray } from '../db/mock-data';
 import { calculateFullScore, isCloseMatch, isArtistMatch } from '../services/scoring-service';
 import { resolvePlayableCard, PreviewUnavailableError } from '../services/preview-service';
+import { resolveCardYear } from '../services/spotify-year-service';
 import { buildRefillCards, cardKey } from '../services/deck-service';
 import type { GuessSubmission } from '../types';
 import type { Env } from '../env';
@@ -124,9 +125,24 @@ export class MatchRoom extends DurableObject {
     if (request.url.endsWith('/deck-info') && request.method === 'GET') {
       return Response.json({
         seeded: this.seededDeck?.length ?? 0,
-        matchStarted: !!this.state,
+        // A finished match doesn't count: the lobby is reused for the next one
+        matchStarted: !!this.state && this.state.phase !== 'finished',
+        finished: this.state?.phase === 'finished',
         remaining: this.state?.deck.length ?? 0,
       });
+    }
+
+    // The lobby starts another match ("nochmal spielen" stays in the same
+    // lobby, so the same room): drop the last match and its deck, so nobody
+    // polling /state sees the old final result and no stale deck is dealt.
+    if (request.url.endsWith('/reset') && request.method === 'POST') {
+      this.state = null;
+      this.seededDeck = null;
+      this.liveInput = null;
+      this.playback = null;
+      await this.storage.delete('match-state');
+      await this.storage.delete('seeded-deck');
+      return Response.json({ accepted: true });
     }
 
     // HTTP command endpoint (REST fallback for unreliable WS)
@@ -291,8 +307,9 @@ export class MatchRoom extends DurableObject {
   }
 
   private startMatch(command: CommandEnvelope): ResponseEnvelope {
-    // Idempotent: if match is already running, return current state
-    if (this.state) {
+    // Idempotent: if match is already running, return current state. A
+    // finished match is replaced: the lobby plays another round in this room.
+    if (this.state && this.state.phase !== 'finished') {
       return {
         accepted: true,
         newVersion: this.version,
@@ -408,6 +425,7 @@ export class MatchRoom extends DurableObject {
 
       try {
         card = await resolvePlayableCard(candidate);
+        if (card?.yearUnknown) card = await this.withYear(card);
       } catch (err) {
         if (!(err instanceof PreviewUnavailableError)) console.error('[MatchRoom] preview lookup failed:', err);
         this.state.deck.push(candidate);
@@ -444,6 +462,18 @@ export class MatchRoom extends DurableObject {
       newVersion: this.version,
       stateDelta: { phase: this.state.phase, currentCard: card },
     };
+  }
+
+  /**
+   * Look up the release year of a card that came without one (uploaded
+   * Spotify data). The timeline can't be played without a year, so there the
+   * card is skipped like one without a preview; the other modes only show the
+   * year, so they keep the card and the year stays unknown.
+   */
+  private async withYear(card: Card): Promise<Card | null> {
+    const resolved = await resolveCardYear(card, this.env as Env);
+    if (resolved.yearUnknown && this.gameMode() === 'timeline') return null;
+    return resolved;
   }
 
   /** Remember a dealt card so a refill can't bring it back. */

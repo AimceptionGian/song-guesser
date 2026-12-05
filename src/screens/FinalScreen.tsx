@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { sfx } from '../services/sfx';
+import { api, getLobbySession, clearLobbySession } from '../services/api-client';
 import type { Player } from '../types';
 
 interface FinalState {
   players: Player[];
   round: number;
   totalRounds: number;
+  gameCode?: string;
 }
 
 const CONFETTI_COLORS = ['#d6f545', '#ff4fa3', '#45e3ff', '#ffd60a', '#8b5cf6'];
@@ -122,8 +124,26 @@ export default function FinalScreen() {
   const sorted = [...players].sort((a, b) => b.score - a.score);
   const winner = sorted[0];
 
-  const handlePlayAgain = () => {
+  // The lobby of this match, if this device is in it (not in the solo flow)
+  const session = getLobbySession();
+  const lobbySession = session && (!state.gameCode || session.code === state.gameCode) ? session : null;
+
+  // Back into the same lobby: same players, same settings, next match
+  const handlePlayAgain = async () => {
     sfx.click();
+    if (!lobbySession) {
+      navigate('/');
+      return;
+    }
+    // Best effort: if it fails, the lobby still shows up and can be left
+    await api.reopenLobby(lobbySession.code).catch(() => {});
+    navigate('/', { state: { resume: true } });
+  };
+
+  const handleLeave = () => {
+    sfx.click();
+    if (lobbySession) api.leaveLobby(lobbySession.code, lobbySession.playerId).catch(() => {});
+    clearLobbySession();
     navigate('/');
   };
 
@@ -307,6 +327,15 @@ export default function FinalScreen() {
       >
         ↺ Nochmal spielen
       </button>
+      {lobbySession && (
+        <button
+          onClick={handleLeave}
+          className="btn-ghost fade-up"
+          style={{ width: 'auto', marginTop: 10, animationDelay: '0.5s' }}
+        >
+          Lobby verlassen
+        </button>
+      )}
     </div>
   );
 }

@@ -65,6 +65,12 @@ const LIKED_WEIGHT = 15;
 // limit) and cached in the browser, so it stays bounded.
 export const MAX_HISTORY_TRACKS = 500;
 
+// A history imported from the client: a cached sync, or the player's
+// uploaded Spotify data export (see src/services/spotify-export.ts — keep in
+// sync with MAX_UPLOAD_TRACKS there). ~150 bytes per track; the registry is
+// SQLite-backed (2 MB per value), but every lobby poll reads all histories.
+export const MAX_IMPORTED_TRACKS = 1000;
+
 // ─── Helpers ───
 
 function extractYear(releaseDate?: string): number | undefined {

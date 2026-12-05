@@ -35,6 +35,10 @@ export class DurableObjectHistoryStore {
     await registryCall(this.env, '/saveHistory', { lobbyId, playerId, tracks });
   }
 
+  async deleteHistory(lobbyId: string, playerId: string): Promise<void> {
+    await registryCall(this.env, '/deleteHistory', { lobbyId, playerId });
+  }
+
   async getHistories(lobbyId: string): Promise<Record<string, HistoryTrack[]>> {
     const { histories } = await registryCall<{ histories: Record<string, HistoryTrack[]> }>(
       this.env, '/getHistories', { lobbyId }
@@ -45,7 +49,7 @@ export class DurableObjectHistoryStore {
 
 /**
  * Songs recently dealt into a deck, kept globally (not per lobby) in the
- * LobbyRegistry DO: a rematch always creates a fresh lobby, so per-lobby
+ * LobbyRegistry DO: the same group also plays in new lobbies, so per-lobby
  * memory would reset exactly when repeat protection matters most.
  * Keys are normalised artist|title strings — see deck-service.
  */

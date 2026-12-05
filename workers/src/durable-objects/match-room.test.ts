@@ -71,6 +71,11 @@ vi.mock('../services/preview-service', () => ({
   PreviewUnavailableError: class PreviewUnavailableError extends Error {},
 }));
 
+// Year lookups go to Spotify — individual tests decide what they find
+vi.mock('../services/spotify-year-service', () => ({
+  resolveCardYear: vi.fn(async (card: any) => card),
+}));
+
 // Real refill behaviour, but individually overridable
 vi.mock('../services/deck-service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/deck-service')>();
@@ -80,6 +85,7 @@ vi.mock('../services/deck-service', async (importOriginal) => {
 import { calculateFullScore } from '../services/scoring-service';
 import { resolvePlayableCard, PreviewUnavailableError } from '../services/preview-service';
 import { buildRefillCards } from '../services/deck-service';
+import { resolveCardYear } from '../services/spotify-year-service';
 
 /** calculateFullScore result where the guesser missed artist + title. */
 const MISSED_ARTIST_TITLE = {
@@ -291,6 +297,34 @@ describe('MatchRoom Durable Object', () => {
       expect(data.state.phase).toBe('drawing');
     });
 
+    it('starts a new match once the last one finished (same lobby, "nochmal spielen")', async () => {
+      await cmd(room, 'start_match', startPayload());
+      await cmd(room, 'end_match');
+      const data = await cmd(room, 'start_match', startPayload([
+        { id: 'p1', name: 'Alice', avatar: '' },
+        { id: 'p2', name: 'Bob', avatar: '' },
+      ]));
+      expect(data.accepted).toBe(true);
+      expect(data.state.phase).toBe('drawing');
+      expect(data.state.players.map((p: any) => p.id)).toEqual(['p1', 'p2']);
+      expect(data.state.players.every((p: any) => p.score === 0)).toBe(true);
+    });
+
+    it('POST /reset clears the finished match and its seeded deck', async () => {
+      (room as any).seededDeck = [{ id: 'old', title: 'S', artist: 'A', year: 2000, genre: 'R', emoji: '', gradient: '' }];
+      await cmd(room, 'start_match', startPayload());
+      await cmd(room, 'end_match');
+
+      let info = await (await room.fetch(new Request('http://localhost/deck-info'))).json() as any;
+      expect(info).toMatchObject({ matchStarted: false, finished: true });
+
+      await room.fetch(new Request('http://localhost/reset', { method: 'POST' }));
+      const state = await room.fetch(new Request('http://localhost/state'));
+      expect(state.status).toBe(404);
+      info = await (await room.fetch(new Request('http://localhost/deck-info'))).json() as any;
+      expect(info).toMatchObject({ seeded: 0, matchStarted: false, finished: false });
+    });
+
     it('uses seededDeck when set', async () => {
       const seeded = [
         { id: 's1', title: 'S', artist: 'A', year: 2000, genre: 'R', emoji: '🎵', gradient: '' },
@@ -308,6 +342,38 @@ describe('MatchRoom Durable Object', () => {
       const data = await cmd(room, 'draw_card');
       expect(data.accepted).toBe(false);
       expect(data.errorCode).toBe('NO_MATCH');
+    });
+
+    it('looks up the year of a card without one and keeps it', async () => {
+      (room as any).seededDeck = [{ id: 'u1', title: 'S', artist: 'A', year: 2000, yearUnknown: true, genre: 'R', emoji: '', gradient: '' }];
+      vi.mocked(resolveCardYear).mockImplementationOnce(async (card: any) => {
+        const { yearUnknown: _u, ...rest } = card;
+        return { ...rest, year: 1987 };
+      });
+      await cmd(room, 'start_match', startPayload());
+      const data = await cmd(room, 'draw_card');
+      expect(data.accepted).toBe(true);
+      expect(data.state.currentCard.year).toBe(1987);
+      expect(data.state.currentCard.yearUnknown).toBeUndefined();
+    });
+
+    it('timeline: skips a card whose year stays unknown', async () => {
+      (room as any).seededDeck = [
+        { id: 'known', title: 'K', artist: 'B', year: 1999, genre: 'R', emoji: '', gradient: '' },
+        { id: 'u1', title: 'S', artist: 'A', year: 2000, yearUnknown: true, genre: 'R', emoji: '', gradient: '' },
+      ];
+      await cmd(room, 'start_match', startPayload());
+      const data = await cmd(room, 'draw_card');
+      expect(data.accepted).toBe(true);
+      expect(data.state.currentCard.id).toBe('known');
+    });
+
+    it('other modes keep a card whose year stays unknown', async () => {
+      (room as any).seededDeck = [{ id: 'u1', title: 'S', artist: 'A', year: 2000, yearUnknown: true, genre: 'R', emoji: '', gradient: '' }];
+      await cmd(room, 'start_match', { ...startPayload(), settings: { gameMode: 'snippet' } });
+      const data = await cmd(room, 'draw_card');
+      expect(data.accepted).toBe(true);
+      expect(data.state.currentCard).toMatchObject({ id: 'u1', yearUnknown: true });
     });
 
     it('pops card, transitions to guessing', async () => {

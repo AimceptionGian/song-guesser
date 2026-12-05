@@ -3,6 +3,8 @@ export interface Song {
   title: string;
   artist: string;
   year: number;
+  /** No release year found (uploaded Spotify data); `year` is a placeholder. Never in the timeline. */
+  yearUnknown?: boolean;
   genre: string;
   emoji: string;
   previewUrl?: string;

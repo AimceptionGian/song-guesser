@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { sfx } from '../services/sfx';
 import {
   api,
   saveLobbySession,
+  getLobbySession,
   clearLobbySession,
   saveHistoryCache,
   getHistoryCache,
   getHistoryCacheVersion,
+  getHistoryCacheSource,
   getLobbyPrefs,
   saveLobbyPrefs,
 } from '../services/api-client';
@@ -19,6 +21,7 @@ import {
   clearPendingAuth,
   HISTORY_VERSION,
 } from '../services/spotify-auth';
+import { readSpotifyExport } from '../services/spotify-export';
 
 type LobbyPhase = 'form' | 'lobby';
 type HistoryStatus = 'idle' | 'syncing' | 'done' | 'error';
@@ -65,6 +68,7 @@ const GAME_MODE_INFO: Array<{ mode: GameMode; emoji: string; label: string; shor
 
 export default function LobbyScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [gameCode, setGameCode] = useState('');
   const [playerName, setPlayerName] = useState('');
   const [loading, setLoading] = useState(false);
@@ -77,6 +81,9 @@ export default function LobbyScreen() {
   const [lobbyToken, setLobbyToken] = useState('');
   const [playerId, setPlayerId] = useState('');
   const [isHost, setIsHost] = useState(false);
+  const [hostId, setHostId] = useState('');
+  // Lobby the cached history was last imported into (one auto-import per lobby)
+  const historyImportedRef = useRef<string | null>(null);
   const [lobbyPlayers, setLobbyPlayers] = useState<Array<{ id: string; name: string; avatar: string }>>([]);
 
   // Kleiner Pop-Sound, wenn jemand Neues die Lobby betritt
@@ -107,6 +114,10 @@ export default function LobbyScreen() {
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('idle');
   // The auto-imported cache predates the richer history sync
   const [historyOutdated, setHistoryOutdated] = useState(false);
+  // Result line of the last data-export upload ("1000 Songs aus …")
+  const [uploadInfo, setUploadInfo] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -115,12 +126,32 @@ export default function LobbyScreen() {
     };
   }, []);
 
+  // Back to the start form, e.g. after being kicked
+  const resetToForm = useCallback(() => {
+    if (pollingRef.current) clearInterval(pollingRef.current);
+    clearLobbySession();
+    historyImportedRef.current = null;
+    setHistoryStatus('idle');
+    setUploadInfo(null);
+    setPhase('form');
+    setLobbyCode('');
+    setLobbyPlayers([]);
+  }, []);
+
   // Poll lobby players + category state
-  const startPolling = useCallback((code: string) => {
+  const startPolling = useCallback((code: string, selfId: string) => {
     if (pollingRef.current) clearInterval(pollingRef.current);
     const syncLobby = async () => {
       try {
         const lobby = await api.getLobby(code);
+        if (!lobby.players.some((p) => p.id === selfId)) {
+          resetToForm();
+          setError('Der Host hat dich aus der Lobby entfernt.');
+          return;
+        }
+        // The host role moves on when the host leaves
+        setIsHost(lobby.hostId === selfId);
+        setHostId(lobby.hostId);
         setLobbyPlayers(lobby.players);
         setLobbySettings({
           totalRounds: lobby.settings.totalRounds,
@@ -147,7 +178,7 @@ export default function LobbyScreen() {
     // stumm (lobbySettings ist bis zum ersten Poll-Tick null).
     void syncLobby();
     pollingRef.current = setInterval(syncLobby, 2000);
-  }, [navigate]);
+  }, [navigate, resetToForm]);
 
   // Load category definitions + Spotify client ID once we're in a lobby
   useEffect(() => {
@@ -159,13 +190,27 @@ export default function LobbyScreen() {
   // Persist the lobby session (survives reloads and the OAuth redirect)
   useEffect(() => {
     if (phase === 'lobby' && lobbyCode && playerId) {
-      saveLobbySession({ code: lobbyCode, playerId, isHost });
+      saveLobbySession({ code: lobbyCode, playerId, isHost, token: lobbyToken });
     }
-  }, [phase, lobbyCode, playerId, isHost]);
+  }, [phase, lobbyCode, playerId, isHost, lobbyToken]);
+
+  // "Nochmal spielen": back into the lobby of the match that just ended
+  useEffect(() => {
+    if (!(location.state as { resume?: boolean } | null)?.resume) return;
+    if (new URLSearchParams(window.location.search).has('code')) return; // OAuth callback wins
+    const session = getLobbySession();
+    if (!session) return;
+    setLobbyCode(session.code);
+    setPlayerId(session.playerId);
+    setIsHost(session.isHost);
+    setLobbyToken(session.token ?? '');
+    setPhase('lobby');
+    startPolling(session.code, session.playerId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto-import a cached Spotify history into this lobby: once connected,
   // players shouldn't have to redo the OAuth dance for every new lobby.
-  const historyImportedRef = useRef<string | null>(null);
   useEffect(() => {
     if (phase !== 'lobby' || !lobbyCode || !playerId) return;
     if (historyStatus !== 'idle') return;
@@ -180,7 +225,8 @@ export default function LobbyScreen() {
     api.importCachedHistory({ playerId, lobbyCode, tracks: cached })
       .then(() => {
         setHistoryStatus('done');
-        setHistoryOutdated(getHistoryCacheVersion() < HISTORY_VERSION);
+        // An uploaded export is richer than any sync, never "outdated"
+        setHistoryOutdated(getHistoryCacheSource() === 'spotify' && getHistoryCacheVersion() < HISTORY_VERSION);
         setPlayersWithHistory((prev) => [...new Set([...prev, playerId])]);
       })
       .catch(() => setHistoryStatus('idle'));
@@ -216,7 +262,7 @@ export default function LobbyScreen() {
     setIsHost(pending.isHost);
     setLobbyToken(pending.token);
     setPhase('lobby');
-    startPolling(pending.lobbyCode);
+    startPolling(pending.lobbyCode, pending.playerId);
 
     if (authError || !authCode) {
       clearPendingAuth();
@@ -238,7 +284,7 @@ export default function LobbyScreen() {
           lobbyCode: pending.lobbyCode,
         });
         // Cache locally so future lobbies can import without re-auth
-        if (result.trackList?.length) saveHistoryCache(result.trackList, HISTORY_VERSION);
+        if (result.trackList?.length) saveHistoryCache(result.trackList, HISTORY_VERSION, 'spotify');
         setHistoryStatus('done');
         setHistoryOutdated(false);
         setPlayersWithHistory((prev) => [...new Set([...prev, pending.playerId])]);
@@ -265,6 +311,46 @@ export default function LobbyScreen() {
       token: lobbyToken,
     });
   }, [spotifyClientId, lobbyCode, playerId, isHost, lobbyToken]);
+
+  /**
+   * The player uploads their Spotify data export. It is evaluated here in
+   * the browser; only the most played songs go to the lobby, and they are
+   * cached like a sync so the next lobby imports them automatically.
+   */
+  const handleUploadExport = useCallback(async (files: File[]) => {
+    if (files.length === 0 || !lobbyCode || !playerId) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const summary = await readSpotifyExport(files);
+      await api.importCachedHistory({ playerId, lobbyCode, tracks: summary.tracks });
+      saveHistoryCache(summary.tracks, HISTORY_VERSION, 'upload');
+      historyImportedRef.current = lobbyCode;
+      setHistoryStatus('done');
+      setHistoryOutdated(false);
+      setPlayersWithHistory((prev) => [...new Set([...prev, playerId])]);
+      setUploadInfo(
+        `✓ ${summary.tracks.length} Songs aus ${summary.plays.toLocaleString('de-CH')} Wiedergaben übernommen`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Spotify-Daten konnten nicht gelesen werden.');
+    } finally {
+      setUploading(false);
+      if (uploadInputRef.current) uploadInputRef.current.value = '';
+    }
+  }, [lobbyCode, playerId]);
+
+  const handleKick = useCallback(async (target: { id: string; name: string }) => {
+    if (!isHost) return;
+    if (!window.confirm(`${target.name} aus der Lobby entfernen?`)) return;
+    setError(null);
+    try {
+      await api.kickPlayer(lobbyCode, { hostId: playerId, token: lobbyToken, playerId: target.id });
+      setLobbyPlayers((prev) => prev.filter((p) => p.id !== target.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Spieler konnte nicht entfernt werden.');
+    }
+  }, [isHost, lobbyCode, playerId, lobbyToken]);
 
   const handleSelectCategory = useCallback(async (name: string) => {
     if (!isHost) return;
@@ -328,7 +414,7 @@ export default function LobbyScreen() {
       setPlayerId(result.hostId);
       setIsHost(true);
       setPhase('lobby');
-      startPolling(result.code);
+      startPolling(result.code, result.hostId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Backend nicht erreichbar. Starte mit `npm run dev` im workers/ Ordner.');
     } finally {
@@ -350,7 +436,7 @@ export default function LobbyScreen() {
       setPlayerId(result.playerId);
       setIsHost(false);
       setPhase('lobby');
-      startPolling(gameCode.toUpperCase());
+      startPolling(gameCode.toUpperCase(), result.playerId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Game nicht gefunden');
     } finally {
@@ -374,16 +460,10 @@ export default function LobbyScreen() {
   };
 
   const handleLeaveLobby = () => {
-    if (pollingRef.current) clearInterval(pollingRef.current);
     if (playerId && lobbyCode) {
       api.leaveLobby(lobbyCode, playerId).catch(() => {});
     }
-    clearLobbySession();
-    historyImportedRef.current = null;
-    setHistoryStatus('idle');
-    setPhase('form');
-    setLobbyCode('');
-    setLobbyPlayers([]);
+    resetToForm();
   };
 
   const inviteLink = `${window.location.origin}/?join=${lobbyCode}`;
@@ -557,6 +637,7 @@ export default function LobbyScreen() {
                     }}>{p.avatar}</span>
                     <span style={{ color: 'var(--ink)', fontWeight: 600, fontSize: '0.92rem' }}>{p.name}</span>
                     {isSelf && <span className="sticker" style={{ fontSize: '0.52rem', padding: '3px 7px' }}>Du</span>}
+                    {p.id === hostId && <span title="Host" style={{ fontSize: '0.8rem' }}>👑</span>}
                     <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
                       {hasHistory ? (
                         <>
@@ -604,10 +685,59 @@ export default function LobbyScreen() {
                       ) : (
                         <span title="Noch nicht verbunden" style={{ fontSize: '0.7rem', color: 'var(--dim)' }}>–</span>
                       )}
+                      {isHost && !isSelf && (
+                        <button
+                          onClick={() => handleKick(p)}
+                          title={`${p.name} aus der Lobby entfernen`}
+                          aria-label={`${p.name} entfernen`}
+                          style={{
+                            width: 26, height: 26, borderRadius: '50%', flexShrink: 0,
+                            display: 'grid', placeItems: 'center', cursor: 'pointer',
+                            border: '1px solid var(--line-strong)', background: 'transparent',
+                            color: 'var(--muted)', fontSize: '0.8rem', lineHeight: 1,
+                          }}
+                        >✕</button>
+                      )}
                     </span>
                   </div>
                 );
               })
+            )}
+          </div>
+
+          {/* Ganzer Hörverlauf: Spotify-Datenexport hochladen */}
+          <div className="panel-inset" style={{ marginTop: 8, padding: '10px 12px', fontSize: '0.74rem', lineHeight: 1.5, color: 'var(--muted)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <span>📦 <strong style={{ color: 'var(--ink)' }}>Ganzer Hörverlauf</strong> statt nur Spotify-Tops</span>
+              <button
+                onClick={() => uploadInputRef.current?.click()}
+                disabled={uploading}
+                style={{
+                  fontFamily: 'var(--font-mono)', fontSize: '0.66rem', fontWeight: 600,
+                  padding: '5px 11px', borderRadius: 999, cursor: uploading ? 'default' : 'pointer',
+                  border: '1px solid rgba(30,215,96,0.5)', background: 'rgba(30,215,96,0.1)',
+                  color: 'var(--green)', opacity: uploading ? 0.6 : 1,
+                }}
+              >
+                {uploading ? '⏳ WIRD GELESEN…' : '⇪ SPOTIFY-DATEN HOCHLADEN'}
+              </button>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept=".zip,.json,application/zip,application/json"
+                multiple
+                hidden
+                onChange={(e) => handleUploadExport(Array.from(e.target.files ?? []))}
+              />
+            </div>
+            {uploadInfo ? (
+              <div style={{ color: 'var(--green)', marginTop: 6 }}>{uploadInfo}</div>
+            ) : (
+              <div style={{ color: 'var(--dim)', marginTop: 6 }}>
+                In Spotify unter Konto → Datenschutz den „erweiterten Streamingverlauf“ anfordern, dann die ZIP
+                (oder die Dateien „Streaming_History_Audio_…json“) hier wählen. Ausgewertet wird im Browser;
+                in die Lobby kommen nur deine 1000 meistgehörten Songs.
+              </div>
             )}
           </div>
         </section>

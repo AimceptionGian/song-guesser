@@ -70,9 +70,50 @@ export async function removePlayerFromLobby(lobbyId: string, playerId: string): 
   lobby.players = lobby.players.filter((p) => p.id !== playerId);
   if (lobby.players.length === 0) {
     await repo.deleteById(lobbyId);
-  } else {
-    await repo.save(lobby);
+    return;
   }
+  if (lobby.playerTokens) delete lobby.playerTokens[playerId];
+  // The lobby outlives a match now ("nochmal spielen" stays in it), so it
+  // must not end up without anyone who can start the next one.
+  if (lobby.hostId === playerId) lobby.hostId = lobby.players[0].id;
+  await repo.save(lobby);
+}
+
+/** Remember the session token a player got on create/join (see Lobby.playerTokens). */
+export async function setPlayerToken(lobbyId: string, playerId: string, token: string): Promise<void> {
+  const lobby = await repo.findById(lobbyId);
+  if (!lobby) return;
+  lobby.playerTokens = { ...(lobby.playerTokens ?? {}), [playerId]: token };
+  await repo.save(lobby);
+}
+
+export type KickResult = 'ok' | 'not_found' | 'not_host' | 'not_in_lobby' | 'self' | 'in_game';
+
+/**
+ * The host removes a player from the lobby. Only between matches: the
+ * running match keeps its own player list, so a kick mid-game would leave
+ * the kicked player's turns in it.
+ */
+export async function kickPlayer(
+  lobbyId: string,
+  hostId: string,
+  token: string,
+  targetId: string
+): Promise<KickResult> {
+  const lobby = await repo.findById(lobbyId);
+  if (!lobby) return 'not_found';
+  if (lobby.hostId !== hostId || !token || lobby.playerTokens?.[hostId] !== token) return 'not_host';
+  if (targetId === hostId) return 'self';
+  if (!lobby.players.some((p) => p.id === targetId)) return 'not_in_lobby';
+  if (lobby.state !== 'waiting') return 'in_game';
+  await removePlayerFromLobby(lobbyId, targetId);
+  return 'ok';
+}
+
+/** Lobby as sent to clients: without the players' session tokens. */
+export function publicLobby(lobby: Lobby): Omit<Lobby, 'playerTokens'> {
+  const { playerTokens: _tokens, ...rest } = lobby;
+  return rest;
 }
 
 export async function setLobbyState(lobbyId: string, state: Lobby['state']): Promise<void> {

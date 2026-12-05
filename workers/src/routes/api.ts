@@ -6,6 +6,9 @@ import {
   getLobby,
   addPlayerToLobby,
   removePlayerFromLobby,
+  setPlayerToken,
+  kickPlayer,
+  publicLobby,
   setLobbyState,
   setLobbyCategory,
   updateLobbySettings,
@@ -18,7 +21,7 @@ import {
   getCategoryAvailability,
 } from '../services/category-service';
 import { DurableObjectHistoryStore } from '../db/repositories/durable-object-repository';
-import { SpotifyHistoryProvider, MAX_HISTORY_TRACKS } from '../adapters/spotify-history-provider';
+import { SpotifyHistoryProvider, MAX_IMPORTED_TRACKS } from '../adapters/spotify-history-provider';
 import { catalogService } from '../services/catalog-service';
 import { createSession, extractTokenFromRequest, validateSession } from '../services/auth-service';
 import { historyService } from '../services/history-service';
@@ -53,6 +56,7 @@ api.post('/lobbies', async (c) => {
 
   const lobby = await createLobby(hostId, body.hostName, body.hostAvatar, body.settings);
   const token = await createSession(hostId, lobby.id, body.hostName);
+  await setPlayerToken(lobby.id, hostId, token);
 
   return c.json({
     lobbyId: lobby.id,
@@ -85,7 +89,7 @@ api.get('/lobbies/:code', async (c) => {
     modeAvailability = { listener: getListenerAvailability({}, playerIds) };
   }
 
-  return c.json({ ...lobby, playersWithHistory, categoryAvailability, modeAvailability });
+  return c.json({ ...publicLobby(lobby), playersWithHistory, categoryAvailability, modeAvailability });
 });
 
 /**
@@ -174,6 +178,7 @@ api.post('/lobbies/:code/join', async (c) => {
   if (!updated) return c.json({ error: 'Lobby is full or not found' }, 400);
 
   const token = await createSession(playerId, lobby.id, body.playerName);
+  await setPlayerToken(lobby.id, playerId, token);
 
   return c.json({ playerId, token }, 201);
 });
@@ -186,8 +191,64 @@ api.post('/lobbies/:code/leave', async (c) => {
   if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
 
   await removePlayerFromLobby(lobby.id, playerId);
+  await forgetHistory(c.env, lobby.id, playerId);
 
   return c.json({ success: true });
+});
+
+/** Drop a removed player's history so their songs leave the lobby's decks. Best effort. */
+async function forgetHistory(env: Env, lobbyId: string, playerId: string): Promise<void> {
+  try {
+    await new DurableObjectHistoryStore(env).deleteHistory(lobbyId, playerId);
+  } catch (err) {
+    console.warn('[lobbies] could not delete history of removed player:', err);
+  }
+}
+
+/** Host removes a player from the lobby (between matches only). */
+api.post('/lobbies/:code/kick', async (c) => {
+  const { hostId, token, playerId } = await c.req.json<{ hostId?: string; token?: string; playerId?: string }>()
+    .catch(() => ({} as Record<string, undefined>));
+  const lobby = await getLobbyByCode(c.req.param('code'));
+  if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
+  if (!hostId || !playerId) return c.json({ error: 'hostId and playerId are required' }, 400);
+
+  const result = await kickPlayer(lobby.id, hostId, token ?? '', playerId);
+  switch (result) {
+    case 'ok':
+      await forgetHistory(c.env, lobby.id, playerId);
+      return c.json({ success: true });
+    case 'not_host':
+      return c.json({ error: 'Nur der Host kann Spieler entfernen.' }, 403);
+    case 'self':
+      return c.json({ error: 'Der Host kann sich nicht selbst entfernen.' }, 400);
+    case 'in_game':
+      return c.json({ error: 'Während eines Spiels kann niemand entfernt werden.' }, 409);
+    case 'not_in_lobby':
+      return c.json({ error: 'Spieler ist nicht in der Lobby.' }, 404);
+    default:
+      return c.json({ error: 'Lobby not found' }, 404);
+  }
+});
+
+/**
+ * "Nochmal spielen": back to the same lobby once the match is over. Only
+ * flips the lobby back to waiting when the last match really finished —
+ * a slow player clicking it while the host already started the next match
+ * must not pull everyone out of it.
+ */
+api.post('/lobbies/:code/reopen', async (c) => {
+  const lobby = await getLobbyByCode(c.req.param('code'));
+  if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
+  if (lobby.state === 'waiting') return c.json({ success: true, state: 'waiting' });
+
+  const info = await sendToDO(c.env, lobby.id, 'deck-info', undefined, 'GET')
+    .then((res) => res.json() as Promise<{ finished?: boolean }>)
+    .catch(() => ({ finished: false }));
+  if (!info.finished) return c.json({ success: true, state: lobby.state });
+
+  await setLobbyState(lobby.id, 'waiting');
+  return c.json({ success: true, state: 'waiting' });
 });
 
 api.post('/lobbies/:code/start', async (c) => {
@@ -203,6 +264,10 @@ api.post('/lobbies/:code/start', async (c) => {
     const availability = getListenerAvailability(histories, lobby.players.map((p) => p.id));
     if (!availability.eligible) return c.json({ error: availability.reason }, 400);
   }
+
+  // The lobby may have played before ("nochmal spielen"): clear the old
+  // match first, or players polling the game would see its final result.
+  await sendToDO(c.env, lobby.id, 'reset', {});
 
   await setLobbyState(lobby.id, 'starting');
 
@@ -602,8 +667,10 @@ api.post('/history/import-cached', async (c) => {
   const lobby = await getLobbyByCode(lobbyCode);
   if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
 
-  // Client-supplied, so bounded the same way a fresh sync is (one DO value)
-  const capped = tracks.slice(0, MAX_HISTORY_TRACKS);
+  // Client-supplied, so bounded (one DO value, read on every lobby poll).
+  // Uploaded Spotify data is ranked by play count and may be bigger than a
+  // sync, which the Web API limits anyway.
+  const capped = tracks.slice(0, MAX_IMPORTED_TRACKS);
   await new DurableObjectHistoryStore(c.env).saveHistory(lobby.id, playerId, capped);
   return c.json({ success: true, tracks: capped.length });
 });

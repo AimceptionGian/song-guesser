@@ -6,8 +6,8 @@ import type { Env } from '../env';
 // ─── Recently played songs (cross-match repeat protection) ───
 // Stored under one key, ordered oldest → newest, so the deck builder can
 // rank candidates least-recently-played-first. Lives here rather than in a
-// MatchRoom because it has to outlive a single match: every "nochmal
-// spielen" creates a brand new lobby, and that is exactly when players
+// MatchRoom because it has to outlive a single match and lobby: the same
+// group meets again in new lobbies, and that is exactly when players
 // noticed the same songs coming back.
 const RECENT_PICKS_KEY = 'recent-picks';
 // Roughly six matches' worth of decks. Deliberately smaller than the
@@ -91,6 +91,13 @@ export class LobbyRegistry extends DurableObject {
           lobbyId: string; playerId: string; tracks: HistoryTrack[];
         };
         await this.storage.put(`history:${lobbyId}:${playerId}`, tracks);
+        return Response.json({ ok: true });
+      }
+      // A player left or was kicked: their songs must not end up in the
+      // lobby's decks any more.
+      case '/deleteHistory': {
+        const { lobbyId, playerId } = (await request.json()) as { lobbyId: string; playerId: string };
+        await this.storage.delete(`history:${lobbyId}:${playerId}`);
         return Response.json({ ok: true });
       }
       case '/getHistories': {

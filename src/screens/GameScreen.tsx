@@ -391,9 +391,13 @@ export default function GameScreen() {
       'Spiel wirklich verlassen? Du kannst diesem Spiel danach nicht wieder beitreten.'
     );
     if (!ok) return;
+    // The lobby outlives the match now, so leave it too — otherwise the
+    // next "nochmal spielen" would still deal this player turns.
+    const session = getLobbySession();
+    if (session && session.code === gameCode) api.leaveLobby(session.code, session.playerId).catch(() => {});
     clearLobbySession();
     navigate('/');
-  }, [navigate]);
+  }, [navigate, gameCode]);
 
   // ─── Draw card ───
   const handleDrawCard = useCallback(async () => {
@@ -1093,7 +1097,7 @@ function SongRevealCard({ song }: { song: Song }) {
         <span style={{ color: 'var(--pink)' }}>{song.title}</span>
       </div>
       <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--muted)', fontSize: '0.78rem' }}>
-        {song.year}
+        {song.yearUnknown ? 'Jahr unbekannt' : song.year}
       </div>
     </div>
   );

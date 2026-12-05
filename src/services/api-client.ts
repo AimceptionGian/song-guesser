@@ -106,6 +106,8 @@ export interface LobbySession {
   code: string;
   playerId: string;
   isHost: boolean;
+  /** Session token from create/join; the host needs it to kick players. */
+  token?: string;
 }
 
 export function saveLobbySession(session: LobbySession): void {
@@ -133,12 +135,25 @@ export function clearLobbySession(): void {
 
 const HISTORY_CACHE_KEY = 'sg-spotify-history';
 const HISTORY_VERSION_KEY = 'sg-spotify-history-version';
+const HISTORY_SOURCE_KEY = 'sg-spotify-history-source';
 
-export function saveHistoryCache(tracks: HistoryTrackDto[], version: number): void {
+/** Where the cached history came from: a Spotify sync or an uploaded data export. */
+export type HistorySource = 'spotify' | 'upload';
+
+export function saveHistoryCache(tracks: HistoryTrackDto[], version: number, source: HistorySource = 'spotify'): void {
   try {
     localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(tracks));
     localStorage.setItem(HISTORY_VERSION_KEY, String(version));
+    localStorage.setItem(HISTORY_SOURCE_KEY, source);
   } catch { /* storage unavailable or quota exceeded */ }
+}
+
+export function getHistoryCacheSource(): HistorySource {
+  try {
+    return localStorage.getItem(HISTORY_SOURCE_KEY) === 'upload' ? 'upload' : 'spotify';
+  } catch {
+    return 'spotify';
+  }
 }
 
 /** Version of the cached history (see HISTORY_VERSION); 1 for caches from before versioning. */
@@ -265,6 +280,16 @@ export const api = {
       method: 'POST',
       body: { playerId },
     });
+  },
+
+  /** Host removes a player from the lobby (between matches) */
+  kickPlayer(code: string, req: { hostId: string; token: string; playerId: string }): Promise<{ success: boolean }> {
+    return apiFetch(`/lobbies/${code}/kick`, { method: 'POST', body: req });
+  },
+
+  /** Back to the same lobby after a match ("nochmal spielen") */
+  reopenLobby(code: string): Promise<{ success: boolean; state: string }> {
+    return apiFetch(`/lobbies/${code}/reopen`, { method: 'POST' });
   },
 
   /** Start the game (host only) */

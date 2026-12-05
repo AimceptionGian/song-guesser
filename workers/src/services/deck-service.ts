@@ -373,6 +373,8 @@ function cardFromHistoryTrack(t: HistoryTrack): Card {
     title: t.title,
     artist: t.artist,
     year: t.year ?? 2000,
+    // Uploaded Spotify data has no release years; looked up at draw time
+    ...(t.year === undefined ? { yearUnknown: true } : {}),
     genre: 'Pop',
     emoji: '🎵',
     gradient: CARD_GRADIENT,

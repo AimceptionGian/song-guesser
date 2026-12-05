@@ -159,6 +159,27 @@ export async function enrichTrackYears(tracks: CatalogTrack[], env: Env): Promis
   return result;
 }
 
+/**
+ * Fill in the release year of a card whose source had none (uploaded
+ * Spotify data, see Card.yearUnknown). One Spotify search, at draw time —
+ * like the preview, so building a deck from a big history costs nothing.
+ * Returns the card unchanged when the year can't be found.
+ */
+export async function resolveCardYear<T extends { artist: string; title: string; year: number; yearUnknown?: boolean }>(
+  card: T,
+  env: Env
+): Promise<T> {
+  if (!card.yearUnknown) return card;
+  const token = await getAppToken(env);
+  if (!token) return card;
+  // History artist strings can list several artists — search with the first
+  const artist = card.artist.split(',')[0].trim();
+  const year = await getOriginalYear(artist, card.title, token);
+  if (year === null) return card;
+  const { yearUnknown: _unknown, ...rest } = card;
+  return { ...rest, year } as T;
+}
+
 /** Test-only: reset module-level caches. */
 export function __resetSpotifyYearCaches(): void {
   cachedToken = null;
