@@ -25,6 +25,7 @@ import { SpotifyHistoryProvider, MAX_IMPORTED_TRACKS } from '../adapters/spotify
 import { catalogService } from '../services/catalog-service';
 import { createSession, extractTokenFromRequest, validateSession } from '../services/auth-service';
 import { historyService } from '../services/history-service';
+import { spotifyClientIds, isSpotifyUserRegistered } from '../services/spotify-apps';
 import { buildDeck } from '../services/deck-service';
 import { getListenerAvailability } from '../services/listener-service';
 import type { HistoryTrack } from '../adapters/history-provider';
@@ -45,7 +46,8 @@ api.get('/health', (c) => c.json({ status: 'ok', timestamp: Date.now() }));
 // (it's visible in every OAuth redirect URL anyway) — only the client
 // secret must stay server-side.
 api.get('/config', (c) => {
-  return c.json({ spotifyClientId: c.env.SPOTIFY_CLIENT_ID || null });
+  const ids = spotifyClientIds(c.env);
+  return c.json({ spotifyClientId: ids[0] ?? null, spotifyClientIds: ids });
 });
 
 // ─── Lobby ───
@@ -626,6 +628,15 @@ api.post('/history/sync', async (c) => {
 
   if (!playerId || !accessToken) {
     return c.json({ error: 'playerId and accessToken are required' }, 400);
+  }
+
+  // Not on this app's allowlist: the client then tries the next app.
+  const registered = await isSpotifyUserRegistered(accessToken).catch(() => true);
+  if (!registered) {
+    return c.json({
+      error: 'Dein Spotify-Konto ist bei dieser App nicht freigeschaltet.',
+      code: 'SPOTIFY_NOT_REGISTERED',
+    }, 403);
   }
 
   const provider = new SpotifyHistoryProvider();

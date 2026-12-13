@@ -19,6 +19,10 @@ import {
   exchangeCodeForToken,
   getPendingAuth,
   clearPendingAuth,
+  clientIdsFromConfig,
+  nextClientId,
+  getPreferredClientId,
+  setPreferredClientId,
   HISTORY_VERSION,
 } from '../services/spotify-auth';
 import { readSpotifyExport } from '../services/spotify-export';
@@ -106,7 +110,7 @@ export default function LobbyScreen() {
 
   // Categories + Spotify history state
   const [categories, setCategories] = useState<CategoryInfo[]>([]);
-  const [spotifyClientId, setSpotifyClientId] = useState<string | null>(null);
+  const [spotifyClientIds, setSpotifyClientIds] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>(DEFAULT_CATEGORY);
   const [categoryAvailability, setCategoryAvailability] = useState<Record<string, CategoryAvailability>>({});
   const [modeAvailability, setModeAvailability] = useState<Partial<Record<GameMode, CategoryAvailability>>>({});
@@ -184,7 +188,7 @@ export default function LobbyScreen() {
   useEffect(() => {
     if (phase !== 'lobby') return;
     api.getCategories(true).then((r) => setCategories(r.categories)).catch(() => {});
-    api.getConfig().then((r) => setSpotifyClientId(r.spotifyClientId)).catch(() => {});
+    api.getConfig().then((r) => setSpotifyClientIds(clientIdsFromConfig(r))).catch(() => {});
   }, [phase]);
 
   // Persist the lobby session (survives reloads and the OAuth redirect)
@@ -273,16 +277,36 @@ export default function LobbyScreen() {
 
     (async () => {
       setHistoryStatus('syncing');
+      // Set when we redirect to the next Spotify app: its pending state must
+      // survive, so the `finally` below must not clear it.
+      let retrying = false;
       try {
-        const cfg = await api.getConfig();
-        if (!cfg.spotifyClientId) throw new Error('Spotify ist nicht konfiguriert');
-        const accessToken = await exchangeCodeForToken(cfg.spotifyClientId, authCode);
+        const ids = clientIdsFromConfig(await api.getConfig());
+        const clientId = pending.clientId ?? ids[0];
+        if (!clientId) throw new Error('Spotify ist nicht konfiguriert');
+        const accessToken = await exchangeCodeForToken(clientId, authCode);
         if (!accessToken) throw new Error('Token-Austausch fehlgeschlagen');
-        const result = await api.syncSpotifyHistory({
-          playerId: pending.playerId,
-          accessToken,
-          lobbyCode: pending.lobbyCode,
-        });
+        let result;
+        try {
+          result = await api.syncSpotifyHistory({
+            playerId: pending.playerId,
+            accessToken,
+            lobbyCode: pending.lobbyCode,
+          });
+        } catch (err) {
+          if ((err as { code?: string }).code !== 'SPOTIFY_NOT_REGISTERED') throw err;
+          // Not on this app's allowlist: try the next one
+          const tried = [...(pending.triedClientIds ?? []), clientId];
+          if (getPreferredClientId() === clientId) setPreferredClientId(null);
+          const next = nextClientId(ids, tried, getPreferredClientId());
+          if (!next) {
+            throw new Error('Dein Spotify-Konto ist für dieses Spiel nicht freigeschaltet. Frag den Host oder lade deinen Spotify-Datenexport hoch.');
+          }
+          retrying = true;
+          await beginSpotifyAuth(next, { ...pending, triedClientIds: tried });
+          return;
+        }
+        setPreferredClientId(clientId);
         // Cache locally so future lobbies can import without re-auth
         if (result.trackList?.length) saveHistoryCache(result.trackList, HISTORY_VERSION, 'spotify');
         setHistoryStatus('done');
@@ -293,24 +317,25 @@ export default function LobbyScreen() {
         setHistoryStatus('error');
         setError(err instanceof Error ? err.message : 'Spotify-Sync fehlgeschlagen');
       } finally {
-        clearPendingAuth();
+        if (!retrying) clearPendingAuth();
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleConnectSpotify = useCallback(async () => {
-    if (!spotifyClientId) {
+    const clientId = nextClientId(spotifyClientIds, [], getPreferredClientId());
+    if (!clientId) {
       setError('Spotify ist nicht konfiguriert (SPOTIFY_CLIENT_ID fehlt im Backend).');
       return;
     }
-    await beginSpotifyAuth(spotifyClientId, {
+    await beginSpotifyAuth(clientId, {
       lobbyCode,
       playerId,
       isHost,
       token: lobbyToken,
     });
-  }, [spotifyClientId, lobbyCode, playerId, isHost, lobbyToken]);
+  }, [spotifyClientIds, lobbyCode, playerId, isHost, lobbyToken]);
 
   /**
    * The player uploads their Spotify data export. It is evaluated here in

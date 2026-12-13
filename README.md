@@ -179,6 +179,7 @@ Detail: `docs/TESTING.md`
 | `JAMENDO_CLIENT_ID` | Nein | Katalog-Fallback (echte Preview-Tracks) |
 | `SPOTIFY_CLIENT_ID` | Nein | Spotify OAuth für History-Sync |
 | `SPOTIFY_CLIENT_SECRET` | Nein | Spotify OAuth Secret |
+| `SPOTIFY_CLIENT_IDS` | Nein | Weitere Spotify-Apps für den Spieler-Login, kommagetrennt (je 5 Nutzer im Dev Mode); Worker-Secret |
 | `MONGODB_API_URL` | Nein | MongoDB Atlas Data API URL |
 | `MONGODB_API_KEY` | Nein | MongoDB Data API Key |
 | `MONGODB_DATABASE` | Nein | MongoDB Datenbank-Name |

@@ -23,6 +23,41 @@ export interface PendingSpotifyAuth {
   playerId: string;
   isHost: boolean;
   token: string;
+  /** Spotify app this login runs against (the code only works with it). */
+  clientId?: string;
+  /** Apps already tried that don't have this user on their allowlist. */
+  triedClientIds?: string[];
+}
+
+// ─── Several Spotify apps ───
+// A dev-mode app admits only 5 allowlisted users, so the backend may offer
+// several. Nobody knows up front which one a player is on: Spotify lets
+// anyone log in and only refuses the API calls afterwards. So the apps are
+// tried in turn, and the one that worked is remembered for next time.
+
+const PREFERRED_CLIENT_KEY = 'sg-spotify-client';
+
+export function clientIdsFromConfig(cfg: { spotifyClientId: string | null; spotifyClientIds?: string[] }): string[] {
+  if (cfg.spotifyClientIds?.length) return cfg.spotifyClientIds;
+  return cfg.spotifyClientId ? [cfg.spotifyClientId] : [];
+}
+
+/**
+ * The app to log in with next: the remembered one first, then the rest in
+ * the configured order, skipping those already tried. Null when none is left.
+ */
+export function nextClientId(ids: string[], tried: string[] = [], preferred: string | null = null): string | null {
+  const order = preferred && ids.includes(preferred) ? [preferred, ...ids.filter((id) => id !== preferred)] : ids;
+  return order.find((id) => !tried.includes(id)) ?? null;
+}
+
+export function getPreferredClientId(): string | null {
+  return localStorage.getItem(PREFERRED_CLIENT_KEY);
+}
+
+export function setPreferredClientId(clientId: string | null): void {
+  if (clientId) localStorage.setItem(PREFERRED_CLIENT_KEY, clientId);
+  else localStorage.removeItem(PREFERRED_CLIENT_KEY);
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -41,7 +76,7 @@ export async function beginSpotifyAuth(clientId: string, pending: PendingSpotify
   const challenge = base64UrlEncode(new Uint8Array(digest));
 
   localStorage.setItem(VERIFIER_KEY, verifier);
-  localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  localStorage.setItem(PENDING_KEY, JSON.stringify({ ...pending, clientId }));
 
   const params = new URLSearchParams({
     client_id: clientId,

@@ -18,7 +18,7 @@ new_sqlite_classes = ["MatchRoom"]
 tag = "v2"
 new_sqlite_classes = ["LobbyRegistry"]
 
-# SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET are Worker secrets
+# SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET / SPOTIFY_CLIENT_IDS are Worker secrets
 # (set once via `npx wrangler secret put <NAME>`), not plaintext vars.
 [vars]
 JAMENDO_CLIENT_ID = ""

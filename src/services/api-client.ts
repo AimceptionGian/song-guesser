@@ -29,7 +29,8 @@ async function apiFetch<T>(path: string, opts: FetchOptions = {}): Promise<T> {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `API error: ${res.status}`);
+    // `code` lets callers react to a specific failure (e.g. SPOTIFY_NOT_REGISTERED)
+    throw Object.assign(new Error(err.error || `API error: ${res.status}`), { code: err.code as string | undefined });
   }
 
   return res.json();
@@ -315,8 +316,8 @@ export const api = {
   },
 
   /** Public frontend config (Spotify client ID for the PKCE flow) */
-  getConfig(): Promise<{ spotifyClientId: string | null }> {
-    return apiFetch<{ spotifyClientId: string | null }>('/config');
+  getConfig(): Promise<{ spotifyClientId: string | null; spotifyClientIds?: string[] }> {
+    return apiFetch<{ spotifyClientId: string | null; spotifyClientIds?: string[] }>('/config');
   },
 
   /** Sync a player's Spotify listening history for the lobby */
