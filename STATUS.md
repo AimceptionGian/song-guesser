@@ -1,36 +1,36 @@
 # Status
 
-_Stand: 2026-12-05 03:40_
+_Stand: 2026-12-13 16:10_
 
 ## Ziel
-Lobby über mehrere Spiele behalten, Host kann Spieler rauswerfen, Spotify-Datenexport als ganzer Hörverlauf; danach alles live testen.
+Mehr als 5 Spieler per Spotify-Login: mehrere Spotify-Apps (je 5 Nutzer im Dev Mode) mit automatischem Wechsel; danach alle offenen Live-Tests.
 
 ## Entschieden
-- Details in `docs/DECISIONS.md`: ADR 002–004 (Modi, Fairness, „Alle kennen ihn“), ADR 005 (Lobby bleibt, Kick, Export-Upload)
-- Export wird im Browser ausgewertet (`src/services/spotify-export.ts`), nur die Top 1000 nach Plays gehen an den Server (Rohdaten ~120 MB)
-- Fehlende Jahre aus dem Export werden beim Ziehen per Spotify-Suche nachgeschlagen (`resolveCardYear`); in der Timeline wird eine Karte ohne Jahr übersprungen
+- Details in `docs/DECISIONS.md`: ADR 002–005, neu ADR 006 (mehrere Spotify-Apps)
+- Worker-Secret `SPOTIFY_CLIENT_IDS` (kommagetrennt, Reihenfolge = Versuchsreihenfolge); `/history/sync` prüft `/me`, bei 403 → `SPOTIFY_NOT_REGISTERED`, Browser versucht nächste App, merkt sich die erfolgreiche (`sg-spotify-client`)
+- Jahres-Nachschlagen bleibt bei `SPOTIFY_CLIENT_ID` + Secret
 - Apple Music Login zurückgestellt (braucht Apple Developer Account)
 
 ## Stand
-- Erledigt: c93e0ef, Worker-Tests 317 grün, Frontend-Tests 7 grün (erste Frontend-Tests), beide tsc sauber; lokaler API-Durchlauf (Kick, Upload-Import, 2 Matches in derselben Lobby) grün
-- Ungeprüft: „Nochmal spielen“ live mit 2 Geräten – Match beenden, beide klicken, beide landen in derselben Lobby, Host startet erneut
-- Ungeprüft: Kick live – Host klickt ✕, beim Gerät des entfernten Spielers kommt innert 2 s „Der Host hat dich aus der Lobby entfernt“
-- Ungeprüft: Upload live – ZIP aus `C:\Users\Gian\Downloads\my_spotify_data` (oder die JSONs) über „⇪ SPOTIFY-DATEN HOCHLADEN“; danach Timeline mit „Eure Top-Songs“: Jahre müssen stimmen, nicht 2000
-- Ungeprüft (älter): „Alle kennen ihn“ zu zweit, Fairness pro Spieler, „Wessen Song?“ mit 2 Geräten, `ReplayPlayer`, Song-Suchfeld im Snippet-Modus
+- Erledigt: b5de010, Worker-Tests 324 grün, Frontend-Tests 14 grün, beide tsc sauber
+- Gian hat eine 3. Spotify-App angelegt (Anlegen ging trotz „1 Client ID pro Entwickler“-Regel aus Feb. 2026)
+- Offen bei Gian: in `workers` `npx wrangler secret put SPOTIFY_CLIENT_IDS` (alle IDs kommagetrennt); bei jeder App Redirect-URI `https://song-guesser-cl2.pages.dev` + Web API + bis 5 E-Mails
+- Ungeprüft: Mehrere Apps live – Spieler, der nur bei App 2 eingetragen ist, klickt „Spotify verbinden“: nach erstem Login automatisch zweiter Login, dann Sync ok; beim nächsten Mal direkt App 2. Spieler auf keiner App: Meldung „nicht freigeschaltet … Datenexport hochladen“
+- Ungeprüft (älter): „Nochmal spielen“ mit 2 Geräten; Kick live (Meldung innert 2 s); Upload live (ZIP aus `C:\Users\Gian\Downloads\my_spotify_data`, Jahre müssen stimmen); „Alle kennen ihn“ zu zweit, Fairness, „Wessen Song?“, `ReplayPlayer`, Song-Suchfeld im Snippet-Modus
 
 ## Nächster Schritt
-1. Live-Tests oben auf https://song-guesser-cl2.pages.dev (vorher hart neu laden)
+1. Nachdem Gian das Secret gesetzt hat: Live-Tests oben auf https://song-guesser-cl2.pages.dev (vorher hart neu laden)
 
 Empfohlenes Modell: sonnet (Tests und kleine Korrekturen nach bestehendem Muster)
 
 ## Offene Nebenbefunde (nicht umgesetzt)
-- Upload ersetzt einen Spotify-Sync statt ihn zu ergänzen (Sync hätte Jahre und aktuelle Tops)
+- Upload ersetzt einen Spotify-Sync statt ihn zu ergänzen
 - Einstellungen, Start und Verlassen prüfen keine Tokens (nur Kick tut es)
 - `/games/:code/state` gibt bei fehlendem Match 200 mit `{error}` statt 404
-- Beitreten geht auch während eines laufenden Matches (Spieler ist dann erst im nächsten dabei)
-- Interpreten-Stufe von „Alle kennen ihn“ evtl. auf Interpreten mit ≥2 Songs pro Spieler beschränken; Deck-Reihenfolge zufällig (Serien möglich); `snippet.feedback` für alle sichtbar
+- Beitreten geht auch während eines laufenden Matches
+- Last.fm-Benutzername als Verlaufsquelle ohne Nutzergrenze (vorgeschlagen, nicht entschieden)
 
 ## Achtung
-- Dateien sind meist CRLF. Patch-Skripte UTF-8 lesen und Zeilenende übernehmen; Regex mit `\b` nicht über Bash-Heredoc/sed patchen (wurde zu Backspace), lieber Edit-Tool
-- Export enthält Hörbuch-Kapitel als Tracks → `CHAPTER_TITLE`-Filter; persönliche Exportdaten nie committen
-- `.claude/settings.local.json` und `.claude/launch.json` nicht committen
+- Dateien sind meist CRLF. Regex mit `\b` nicht über Bash-Heredoc/sed patchen, lieber Edit-Tool
+- Persönliche Exportdaten nie committen; `.claude/settings.local.json` und `.claude/launch.json` nicht committen
+- Spotify-Secrets kommen nicht aus CI (deploy.yml), sondern einmalig per `wrangler secret put`
