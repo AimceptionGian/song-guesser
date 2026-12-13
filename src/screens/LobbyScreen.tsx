@@ -198,18 +198,44 @@ export default function LobbyScreen() {
     }
   }, [phase, lobbyCode, playerId, isHost, lobbyToken]);
 
-  // "Nochmal spielen": back into the lobby of the match that just ended
+  // Back into the saved lobby: after "Nochmal spielen", a reload, the back
+  // button or reopening the app. Only when the lobby still exists and still
+  // has us — otherwise the stale session is dropped and the form shows.
   useEffect(() => {
-    if (!(location.state as { resume?: boolean } | null)?.resume) return;
-    if (new URLSearchParams(window.location.search).has('code')) return; // OAuth callback wins
+    const notice = (location.state as { notice?: string } | null)?.notice;
+    if (notice) setError(notice);
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('code') || params.has('error')) return; // OAuth callback wins
     const session = getLobbySession();
     if (!session) return;
-    setLobbyCode(session.code);
-    setPlayerId(session.playerId);
-    setIsHost(session.isHost);
-    setLobbyToken(session.token ?? '');
-    setPhase('lobby');
-    startPolling(session.code, session.playerId);
+    // An invite link to another lobby wins over the old session
+    const joinCode = params.get('join');
+    if (joinCode && joinCode.toUpperCase() !== session.code) return;
+    let cancelled = false;
+    api.getLobby(session.code)
+      .then(async (lobby) => {
+        // The lobby still reads "in game" after a finished match; reopen is
+        // a no-op server-side unless that match is really over, so a running
+        // match is never interrupted — the poll below then joins it.
+        if (lobby.state !== 'waiting') await api.reopenLobby(session.code).catch(() => {});
+        if (cancelled) return;
+        if (!lobby.players.some((p) => p.id === session.playerId)) {
+          clearLobbySession();
+          return;
+        }
+        setLobbyCode(session.code);
+        setPlayerId(session.playerId);
+        setIsHost(lobby.hostId === session.playerId);
+        setLobbyToken(session.token ?? '');
+        setPhase('lobby');
+        // A running match is joined right away by the poll
+        startPolling(session.code, session.playerId);
+      })
+      .catch(() => {
+        // Lobby gone (404) — a network hiccup keeps the session for next time
+        if (!cancelled && navigator.onLine) clearLobbySession();
+      });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

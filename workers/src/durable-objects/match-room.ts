@@ -296,6 +296,8 @@ export class MatchRoom extends DurableObject {
         return this.voteReveal(command);
       case 'end_match':
         return this.endMatch(command);
+      case 'remove_player':
+        return this.removePlayer(command);
       default:
         return {
           accepted: false,
@@ -1229,6 +1231,104 @@ export class MatchRoom extends DurableObject {
         currentCard: null,
       },
     };
+  }
+
+  /**
+   * A player left or the host removed them mid-match. They drop out of the
+   * players and the turn order, and whatever was waiting on them moves on,
+   * so the match never hangs on someone who isn't there any more:
+   * - their own turn (drawing, guessing, speak-mode vote, reveal) is skipped
+   *   and the next player is up; a card they had drawn is discarded
+   * - in a round everyone plays at once, the round goes on without them and
+   *   closes as soon as everyone left has answered
+   * Sent by the lobby routes on leave and kick (the frontend never sends it).
+   */
+  private removePlayer(command: CommandEnvelope): ResponseEnvelope {
+    if (!this.state) return reject(this.version, 'NO_MATCH');
+    const playerId = command.payload.playerId as string | undefined;
+    const removedIdx = this.state.turnOrder.indexOf(playerId ?? '');
+    if (!playerId || removedIdx === -1) return reject(this.version, 'PLAYER_NOT_FOUND');
+
+    const s = this.state;
+    const wasCurrent = removedIdx === s.currentPlayerIndex;
+    s.players = s.players.filter((p) => p.id !== playerId);
+    s.turnOrder = s.turnOrder.filter((id) => id !== playerId);
+    if (removedIdx < s.currentPlayerIndex) s.currentPlayerIndex--;
+
+    if (s.phase === 'finished') {
+      // Nothing to keep going; the final scoreboard just loses them
+    } else if (s.players.length === 0) {
+      s.phase = 'finished';
+      s.currentCard = null;
+    } else if (wasCurrent && ['drawing', 'guessing', 'reveal_vote', 'round_result'].includes(s.phase)) {
+      // Their turn: the next player moves into the freed slot
+      this.skipToSlot(s.currentPlayerIndex);
+    } else {
+      if (wasCurrent) {
+        // A shared round they drew: the player before them owns it now, so
+        // continuing after the reveal counts the round correctly.
+        s.currentPlayerIndex = Math.min(s.currentPlayerIndex, s.turnOrder.length - 1);
+      }
+      this.closeRoundWithoutPlayer(playerId);
+    }
+
+    s.version = ++this.version;
+    this.persistState();
+    return { accepted: true, newVersion: this.version, stateDelta: { phase: s.phase, players: s.players } };
+  }
+
+  /** Start a fresh turn at `slot` (wrapping into the next round past the end). */
+  private skipToSlot(slot: number): void {
+    const s = this.state!;
+    if (slot >= s.turnOrder.length) {
+      s.currentRound++;
+      slot = 0;
+    }
+    s.currentPlayerIndex = slot;
+    s.phase = s.currentRound > s.totalRounds ? 'finished' : 'drawing';
+    s.currentCard = null;
+    s.lastResult = null;
+    s.turnDeadline = null;
+    s.buzzer = null;
+    s.snippet = null;
+    s.listener = null;
+    s.voting = null;
+    this.liveInput = null;
+    this.playback = null;
+  }
+
+  /** A round that waits on several players: stop waiting for the removed one. */
+  private closeRoundWithoutPlayer(playerId: string): void {
+    const s = this.state!;
+    if (s.phase === 'buzzer' && s.buzzer) {
+      const b = s.buzzer;
+      const lockedOut = b.lockedOut.filter((id) => id !== playerId);
+      if (b.winnerId === playerId) {
+        // They held the buzzer: reopen it for the others
+        s.buzzer = {
+          ...b, lockedOut, winnerId: null, winnerName: null, answerDeadline: null,
+          openUntil: Date.now() + Math.max(b.remainingMs, BUZZ_REOPEN_MIN_MS),
+        };
+      } else {
+        s.buzzer = { ...b, lockedOut };
+      }
+      if (s.players.every((p) => lockedOut.includes(p.id))) this.finishBuzzerRound(null);
+    } else if (s.phase === 'snippet' && s.snippet) {
+      const sn = s.snippet;
+      const waiting = s.players.filter((p) => !sn.solved[p.id] && !sn.guessed.includes(p.id));
+      if (waiting.length === 0) this.advanceSnippetStage();
+    } else if (s.phase === 'listener' && s.listener) {
+      const votes = { ...s.listener.votes };
+      delete votes[playerId];
+      s.listener = { ...s.listener, votes };
+      if (s.players.every((p) => votes[p.id])) this.finishListenerRound();
+    } else if (s.phase === 'reveal_vote' && s.voting) {
+      const voterIds = s.voting.voterIds.filter((id) => id !== playerId);
+      const votes = { ...s.voting.votes };
+      delete votes[playerId];
+      s.voting = { ...s.voting, voterIds, votes };
+      if (voterIds.every((id) => votes[id])) this.tallyVotes();
+    }
   }
 
   private endMatch(_command: CommandEnvelope): ResponseEnvelope {

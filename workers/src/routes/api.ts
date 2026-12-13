@@ -194,9 +194,23 @@ api.post('/lobbies/:code/leave', async (c) => {
 
   await removePlayerFromLobby(lobby.id, playerId);
   await forgetHistory(c.env, lobby.id, playerId);
+  await dropFromMatch(c.env, lobby.id, playerId);
 
   return c.json({ success: true });
 });
+
+/**
+ * A running match keeps its own player list: without this, a player who
+ * left would keep getting turns and the match would wait for them forever.
+ * Best effort — without a match the room simply rejects it.
+ */
+async function dropFromMatch(env: Env, lobbyId: string, playerId: string): Promise<void> {
+  try {
+    await sendToDO(env, lobbyId, 'command', { type: 'remove_player', payload: { playerId } });
+  } catch (err) {
+    console.warn('[lobbies] could not drop removed player from the match:', err);
+  }
+}
 
 /** Drop a removed player's history so their songs leave the lobby's decks. Best effort. */
 async function forgetHistory(env: Env, lobbyId: string, playerId: string): Promise<void> {
@@ -207,7 +221,7 @@ async function forgetHistory(env: Env, lobbyId: string, playerId: string): Promi
   }
 }
 
-/** Host removes a player from the lobby (between matches only). */
+/** Host removes a player from the lobby, and from the running match if there is one. */
 api.post('/lobbies/:code/kick', async (c) => {
   const { hostId, token, playerId } = await c.req.json<{ hostId?: string; token?: string; playerId?: string }>()
     .catch(() => ({} as Record<string, undefined>));
@@ -219,13 +233,12 @@ api.post('/lobbies/:code/kick', async (c) => {
   switch (result) {
     case 'ok':
       await forgetHistory(c.env, lobby.id, playerId);
+      await dropFromMatch(c.env, lobby.id, playerId);
       return c.json({ success: true });
     case 'not_host':
       return c.json({ error: 'Nur der Host kann Spieler entfernen.' }, 403);
     case 'self':
       return c.json({ error: 'Der Host kann sich nicht selbst entfernen.' }, 400);
-    case 'in_game':
-      return c.json({ error: 'Während eines Spiels kann niemand entfernt werden.' }, 409);
     case 'not_in_lobby':
       return c.json({ error: 'Spieler ist nicht in der Lobby.' }, 404);
     default:

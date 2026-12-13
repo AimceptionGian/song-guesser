@@ -87,12 +87,12 @@ export async function setPlayerToken(lobbyId: string, playerId: string, token: s
   await repo.save(lobby);
 }
 
-export type KickResult = 'ok' | 'not_found' | 'not_host' | 'not_in_lobby' | 'self' | 'in_game';
+export type KickResult = 'ok' | 'not_found' | 'not_host' | 'not_in_lobby' | 'self';
 
 /**
- * The host removes a player from the lobby. Only between matches: the
- * running match keeps its own player list, so a kick mid-game would leave
- * the kicked player's turns in it.
+ * The host removes a player from the lobby. Also mid-match: the running
+ * match keeps its own player list, so the route drops them there as well
+ * (MatchRoom remove_player).
  */
 export async function kickPlayer(
   lobbyId: string,
@@ -105,7 +105,6 @@ export async function kickPlayer(
   if (lobby.hostId !== hostId || !token || lobby.playerTokens?.[hostId] !== token) return 'not_host';
   if (targetId === hostId) return 'self';
   if (!lobby.players.some((p) => p.id === targetId)) return 'not_in_lobby';
-  if (lobby.state !== 'waiting') return 'in_game';
   await removePlayerFromLobby(lobbyId, targetId);
   return 'ok';
 }

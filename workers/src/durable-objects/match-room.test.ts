@@ -1287,4 +1287,143 @@ describe('MatchRoom Durable Object', () => {
       expect(state.lastResult.timedOut).toBe(true);
     });
   });
+
+  // ─── Removing a player mid-match ───────────────────────────
+
+  describe('remove_player', () => {
+    const three = [
+      { id: 'p1', name: 'Alice', avatar: '' },
+      { id: 'p2', name: 'Bob', avatar: '' },
+      { id: 'p3', name: 'Cleo', avatar: '' },
+    ];
+
+    async function poll(r: MatchRoom): Promise<any> {
+      const res = await r.fetch(new Request('http://localhost/state'));
+      return res.json();
+    }
+
+    it('drops the player from players and turn order', async () => {
+      await cmd(room, 'start_match', startPayload(three));
+      const data = await cmd(room, 'remove_player', { playerId: 'p2' });
+      expect(data.accepted).toBe(true);
+      expect(data.state.players.map((p: any) => p.id)).toEqual(['p1', 'p3']);
+      expect(data.state.turnOrder).toEqual(['p1', 'p3']);
+    });
+
+    it('rejects an unknown player', async () => {
+      await cmd(room, 'start_match', startPayload(three));
+      const data = await cmd(room, 'remove_player', { playerId: 'nobody' });
+      expect(data.accepted).toBe(false);
+      expect(data.errorCode).toBe('PLAYER_NOT_FOUND');
+    });
+
+    it('skips the turn of a player who leaves while it is their turn, discarding their card', async () => {
+      await cmd(room, 'start_match', startPayload(three));
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      const data = await cmd(room, 'remove_player', { playerId: 'p1' });
+      expect(data.state.phase).toBe('drawing');
+      expect(data.state.currentCard).toBeNull();
+      expect(data.state.turnOrder[data.state.currentPlayerIndex]).toBe('p2');
+      expect(data.state.currentRound).toBe(1);
+      // p2 can play on
+      const draw = await cmd(room, 'draw_card', { playerId: 'p2' });
+      expect(draw.accepted).toBe(true);
+    });
+
+    it('moves to the next round when the last player of the round leaves on their turn', async () => {
+      await cmd(room, 'start_match', startPayload(three));
+      for (const pid of ['p1', 'p2']) {
+        await cmd(room, 'draw_card', { playerId: pid });
+        await cmd(room, 'submit_guess', { playerId: pid, cardId: 'x', guessedArtist: '', guessedTitle: '', guessedYear: 1990 });
+        await cmd(room, 'resolve_turn', { playerId: pid });
+      }
+      const data = await cmd(room, 'remove_player', { playerId: 'p3' });
+      expect(data.state.currentRound).toBe(2);
+      expect(data.state.turnOrder[data.state.currentPlayerIndex]).toBe('p1');
+    });
+
+    it('keeps the current player when someone earlier in the order leaves', async () => {
+      await cmd(room, 'start_match', startPayload(three));
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      await cmd(room, 'submit_guess', { playerId: 'p1', cardId: 'x', guessedArtist: '', guessedTitle: '', guessedYear: 1990 });
+      await cmd(room, 'resolve_turn', { playerId: 'p1' });
+      await cmd(room, 'draw_card', { playerId: 'p2' });
+      const data = await cmd(room, 'remove_player', { playerId: 'p1' });
+      expect(data.state.phase).toBe('guessing');
+      expect(data.state.turnOrder[data.state.currentPlayerIndex]).toBe('p2');
+    });
+
+    it('ends the match when the last player of the last round leaves on their turn', async () => {
+      await cmd(room, 'start_match', startPayload(three.slice(0, 2), 1));
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      await cmd(room, 'submit_guess', { playerId: 'p1', cardId: 'x', guessedArtist: '', guessedTitle: '', guessedYear: 1990 });
+      await cmd(room, 'resolve_turn', { playerId: 'p1' });
+      const data = await cmd(room, 'remove_player', { playerId: 'p2' });
+      expect(data.state.phase).toBe('finished');
+    });
+
+    it('ends the match once nobody is left', async () => {
+      await cmd(room, 'start_match', startPayload());
+      const data = await cmd(room, 'remove_player', { playerId: 'p1' });
+      expect(data.state.phase).toBe('finished');
+    });
+
+    it('snippet: closes the stage when the only player still guessing leaves', async () => {
+      await cmd(room, 'start_match', { ...startPayload(three), settings: { gameMode: 'snippet' } });
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      await cmd(room, 'snippet_guess', { playerId: 'p1', pass: true });
+      await cmd(room, 'snippet_guess', { playerId: 'p2', pass: true });
+      const data = await cmd(room, 'remove_player', { playerId: 'p3' });
+      expect(data.state.snippet.stage).toBe(1);
+    });
+
+    it('snippet: a drawer who leaves hands the round to the player before them', async () => {
+      await cmd(room, 'start_match', { ...startPayload(three.slice(0, 2)), settings: { gameMode: 'snippet' } });
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      await cmd(room, 'snippet_guess', { playerId: 'p1', pass: true });
+      await cmd(room, 'snippet_guess', { playerId: 'p2', pass: true });
+      // p1 drew — p1 leaves mid-round; p2 must be able to finish it
+      await cmd(room, 'remove_player', { playerId: 'p1' });
+      let state = await poll(room);
+      for (let i = 0; state.phase === 'snippet' && i < 10; i++) {
+        await cmd(room, 'snippet_guess', { playerId: 'p2', pass: true });
+        state = await poll(room);
+      }
+      expect(state.phase).toBe('round_result');
+      expect(state.lastResult.playerId).toBe('p2');
+      const next = await cmd(room, 'resolve_turn', { playerId: 'p2' });
+      expect(next.accepted).toBe(true);
+      expect(next.state.currentRound).toBe(2);
+    });
+
+    it('buzzer: reopens the buzzer when the player holding it leaves', async () => {
+      await cmd(room, 'start_match', { ...startPayload(three), settings: { gameMode: 'buzzer' } });
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      await cmd(room, 'buzz', { playerId: 'p2' });
+      const data = await cmd(room, 'remove_player', { playerId: 'p2' });
+      expect(data.state.phase).toBe('buzzer');
+      expect(data.state.buzzer.winnerId).toBeNull();
+      expect(data.state.buzzer.openUntil).not.toBeNull();
+    });
+
+    it('listener: scores the round when the only player yet to vote leaves', async () => {
+      const deck = [{ ...MOCK_TRACKS[0], listeners: [{ playerId: 'p1', weight: 5 }] }];
+      await room.fetch(new Request('http://localhost/init-deck', { method: 'POST', body: JSON.stringify({ deck }) }));
+      await cmd(room, 'start_match', { ...startPayload(three), settings: { gameMode: 'listener' } });
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      await cmd(room, 'listener_vote', { playerId: 'p1', targetId: 'p1' });
+      await cmd(room, 'listener_vote', { playerId: 'p2', targetId: 'p1' });
+      const data = await cmd(room, 'remove_player', { playerId: 'p3' });
+      expect(data.state.phase).toBe('round_result');
+    });
+
+    it('speak mode: tallies the vote when the only voter yet to vote leaves', async () => {
+      await cmd(room, 'start_match', { ...startPayload(three), settings: { guessMode: 'speak' } });
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      await cmd(room, 'submit_guess', { playerId: 'p1', cardId: 'x', guessedArtist: '', guessedTitle: '', guessedYear: 1990 });
+      await cmd(room, 'vote_reveal', { playerId: 'p2', artistOk: true, titleOk: true });
+      const data = await cmd(room, 'remove_player', { playerId: 'p3' });
+      expect(data.state.phase).toBe('round_result');
+    });
+  });
 });

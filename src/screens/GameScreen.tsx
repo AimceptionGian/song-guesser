@@ -103,6 +103,29 @@ export default function GameScreen() {
   // Who this device acts as in the shared modes (solo / direct URL: player 1)
   const actorId = selfId ?? players[0]?.id ?? null;
 
+  // Host tools: the host may remove players mid-match, behind a toggle so
+  // the controls stay out of the way when nobody needs them. The host role
+  // can move on (the host left), so it is re-read whenever the players change.
+  const [hostId, setHostId] = useState<string | null>(null);
+  const [adminMode, setAdminMode] = useState(false);
+  const isHostHere = !!selfId && hostId === selfId;
+  useEffect(() => {
+    if (!gameCode || !selfId) return;
+    api.getLobby(gameCode).then((l) => setHostId(l.hostId)).catch(() => {});
+  }, [gameCode, selfId, players.length]);
+
+  // Seen in the match once, gone now → the host removed us
+  const wasInMatchRef = useRef(false);
+  useEffect(() => {
+    if (!selfId || players.length === 0) return;
+    if (players.some((p) => p.id === selfId)) {
+      wasInMatchRef.current = true;
+    } else if (wasInMatchRef.current) {
+      clearLobbySession();
+      navigate('/', { replace: true, state: { notice: 'Der Host hat dich aus dem Spiel entfernt.' } });
+    }
+  }, [players, selfId, navigate]);
+
   // ─── Sync placedYears from current player's placedCards ───
   useEffect(() => {
     const p = players[currentPlayerIndex];
@@ -208,6 +231,18 @@ export default function GameScreen() {
       setSelectedCard(null);
     }
   }, []);
+
+  const handleKickInGame = useCallback(async (target: Player) => {
+    if (!gameCode || !selfId || !session?.token) return;
+    if (!window.confirm(`${target.name} aus dem Spiel entfernen?`)) return;
+    try {
+      await api.kickPlayer(gameCode, { hostId: selfId, token: session.token, playerId: target.id });
+      const state = await api.getGameState(gameCode).catch(() => null);
+      if (state) syncState(state);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Spieler konnte nicht entfernt werden.');
+    }
+  }, [gameCode, selfId, session, syncState]);
 
   // ─── Poll game state so spectators follow the active player live ───
   // Faster while everyone races (buzzer/snippet): a buzz must show up on the
@@ -664,6 +699,18 @@ export default function GameScreen() {
             >
               {sfxMuted ? '🔇' : '🔔'}
             </button>
+            {isHostHere && players.length > 1 && (
+              <button
+                onClick={() => setAdminMode((on) => !on)}
+                title={adminMode ? 'Host-Werkzeuge ausblenden' : 'Host-Werkzeuge: Spieler entfernen'}
+                aria-label="Host-Werkzeuge"
+                aria-pressed={adminMode}
+                className="icon-btn"
+                style={adminMode ? { borderColor: 'var(--pink)', color: 'var(--pink)' } : undefined}
+              >
+                🛠
+              </button>
+            )}
             <button
               onClick={handleLeaveGame}
               title="Spiel verlassen"
@@ -713,6 +760,17 @@ export default function GameScreen() {
                   }}>
                     {leads && '👑'}{p.score}
                   </span>
+                  {adminMode && isHostHere && p.id !== selfId && (
+                    <button
+                      onClick={() => handleKickInGame(p)}
+                      title={`${p.name} aus dem Spiel entfernen`}
+                      aria-label={`${p.name} entfernen`}
+                      className="btn-ghost danger"
+                      style={{ padding: '1px 7px', fontSize: '0.7rem', marginLeft: 2 }}
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               );
             })}

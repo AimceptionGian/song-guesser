@@ -27,7 +27,8 @@ export type CommandType =
   | 'snippet_guess'
   | 'listener_vote'
   | 'vote_reveal'
-  | 'end_match';
+  | 'end_match'
+  | 'remove_player';
 
 // ─── Lobby ───
 
