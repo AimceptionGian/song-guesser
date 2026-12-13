@@ -4,16 +4,17 @@ import type { HistoryTrack } from '../adapters/history-provider';
 import type { Env } from '../env';
 
 // ─── Recently played songs (cross-match repeat protection) ───
-// Stored under one key, ordered oldest → newest, so the deck builder can
-// rank candidates least-recently-played-first. Lives here rather than in a
-// MatchRoom because it has to outlive a single match and lobby: the same
-// group meets again in new lobbies, and that is exactly when players
-// noticed the same songs coming back.
-const RECENT_PICKS_KEY = 'recent-picks';
-// Roughly six matches' worth of decks. Deliberately smaller than the
+// One list per group of players (see recentGroupKey), ordered oldest →
+// newest, so the deck builder can rank candidates least-recently-played-
+// first. Lives here rather than in a MatchRoom because it has to outlive a
+// single match and lobby: the same group meets again in new lobbies, and
+// that is exactly when players noticed the same songs coming back. Only
+// songs actually drawn are recorded (by the MatchRoom), not whole decks.
+const RECENT_PICKS_PREFIX = 'recent-picks:';
+// Many evenings' worth of drawn songs. Deliberately smaller than the
 // curated pool so there is always something genuinely fresh to draw.
-const RECENT_PICKS_MAX = 150;
-const RECENT_PICKS_TTL_MS = 12 * 60 * 60 * 1000;
+const RECENT_PICKS_MAX = 300;
+const RECENT_PICKS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface RecentPick {
   key: string;
@@ -115,19 +116,20 @@ export class LobbyRegistry extends DurableObject {
       // (see deck-service), not provider ids, so the same song coming from
       // the chart and from the curated list counts as one.
       case '/getRecentPicks': {
-        const picks = await this.loadRecentPicks();
+        const { group } = (await request.json()) as { group?: string };
+        const picks = await this.loadRecentPicks(group ?? '');
         return Response.json({ keys: picks.map((p) => p.key) });
       }
       case '/rememberPicks': {
-        const { keys } = (await request.json()) as { keys: string[] };
+        const { group, keys } = (await request.json()) as { group?: string; keys: string[] };
         if (keys?.length) {
           const now = Date.now();
           const fresh = new Set(keys);
           // Re-picking a song moves it to the newest end rather than
           // keeping its old position, so the ranking stays a true LRU.
-          const kept = (await this.loadRecentPicks()).filter((p) => !fresh.has(p.key));
+          const kept = (await this.loadRecentPicks(group ?? '')).filter((p) => !fresh.has(p.key));
           const merged = [...kept, ...keys.map((key) => ({ key, at: now }))];
-          await this.storage.put(RECENT_PICKS_KEY, merged.slice(-RECENT_PICKS_MAX));
+          await this.storage.put(RECENT_PICKS_PREFIX + (group ?? ''), merged.slice(-RECENT_PICKS_MAX));
         }
         return Response.json({ ok: true });
       }
@@ -137,8 +139,8 @@ export class LobbyRegistry extends DurableObject {
   }
 
   /** Stored picks, oldest first, with expired entries dropped. */
-  private async loadRecentPicks(): Promise<RecentPick[]> {
-    const stored = (await this.storage.get<RecentPick[]>(RECENT_PICKS_KEY)) ?? [];
+  private async loadRecentPicks(group: string): Promise<RecentPick[]> {
+    const stored = (await this.storage.get<RecentPick[]>(RECENT_PICKS_PREFIX + group)) ?? [];
     const cutoff = Date.now() - RECENT_PICKS_TTL_MS;
     return stored.filter((p) => p.at > cutoff);
   }

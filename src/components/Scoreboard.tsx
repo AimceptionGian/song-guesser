@@ -27,7 +27,9 @@ export default function Scoreboard({ players, currentRound, totalRounds }: Score
         <span className="mono-label">Runde {currentRound}/{totalRounds}</span>
       </div>
       {sorted.map((p, i) => {
-        const leader = i === 0 && p.score > 0;
+        // Equal points, equal place: everyone tied for the lead is a leader
+        const rank = 1 + players.filter((x) => x.score > p.score).length;
+        const leader = rank === 1 && p.score > 0;
         return (
           <div
             key={p.id}
@@ -52,7 +54,7 @@ export default function Scoreboard({ players, currentRound, totalRounds }: Score
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {String(i + 1).padStart(2, '0')}
+              {String(rank).padStart(2, '0')}
             </span>
             <div
               style={{

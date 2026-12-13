@@ -9,6 +9,7 @@ import {
   deckSizeFor,
   mergeDeduped,
   orderByFreshness,
+  recentGroupKey,
   spreadArtists,
   trackKey,
 } from '../deck-service';
@@ -519,31 +520,41 @@ describe('deck-service', () => {
       expect(deck!.some((c) => c.id === 'deezer-1' || c.id.startsWith('decade-'))).toBe(true);
     });
 
-    it('records the dealt songs so the next match can avoid them', async () => {
-      vi.spyOn(historyStore.DurableObjectRecentPickStore.prototype, 'getRecentKeys').mockResolvedValue([]);
+    it('reads the repeat protection of this group of players, and records nothing itself', async () => {
+      const recent = vi.spyOn(historyStore.DurableObjectRecentPickStore.prototype, 'getRecentKeys').mockResolvedValue([]);
       const remember = vi
         .spyOn(historyStore.DurableObjectRecentPickStore.prototype, 'rememberKeys')
         .mockResolvedValue();
       vi.spyOn(catalogService, 'getChartTracks').mockResolvedValue([]);
 
-      const deck = await buildDeck(NO_SPOTIFY_ENV, makeLobby());
+      const lobby = makeLobby();
+      await buildDeck(NO_SPOTIFY_ENV, lobby);
 
-      expect(remember).toHaveBeenCalledWith(deck!.map((c) => trackKey(c.artist, c.title)));
+      expect(recent).toHaveBeenCalledWith(recentGroupKey(lobby));
+      // Only drawn cards count; the MatchRoom records them
+      expect(remember).not.toHaveBeenCalled();
     });
 
-    it('hands consecutive matches disjoint decks', async () => {
+    it('hands the next match songs the group has not had yet', async () => {
       const played: string[] = [];
       vi.spyOn(historyStore.DurableObjectRecentPickStore.prototype, 'getRecentKeys')
         .mockImplementation(async () => [...played]);
-      vi.spyOn(historyStore.DurableObjectRecentPickStore.prototype, 'rememberKeys')
-        .mockImplementation(async (keys) => { played.push(...keys); });
       vi.spyOn(catalogService, 'getChartTracks').mockResolvedValue([]);
 
       const first = await buildDeck(NO_SPOTIFY_ENV, makeLobby());
+      // As if every card of the first match had been drawn
+      played.push(...first!.map((c) => trackKey(c.artist, c.title)));
       const second = await buildDeck(NO_SPOTIFY_ENV, makeLobby());
 
       const firstKeys = new Set(first!.map((c) => trackKey(c.artist, c.title)));
       expect(second!.filter((c) => firstKeys.has(trackKey(c.artist, c.title)))).toEqual([]);
+    });
+
+    it('keys the group by player names, independent of order, case and lobby', () => {
+      const a = recentGroupKey({ players: [{ id: '1', name: 'Gian', avatar: '', joinedAt: 0 }, { id: '2', name: 'anna ', avatar: '', joinedAt: 0 }] } as any);
+      const b = recentGroupKey({ players: [{ id: 'x', name: 'Anna', avatar: '', joinedAt: 0 }, { id: 'y', name: 'gian', avatar: '', joinedAt: 0 }] } as any);
+      expect(a).toBe(b);
+      expect(recentGroupKey({ players: [{ id: '1', name: 'Gian', avatar: '', joinedAt: 0 }] } as any)).not.toBe(a);
     });
 
     it('still starts a match when the repeat-protection store is unreachable', async () => {

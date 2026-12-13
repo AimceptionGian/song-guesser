@@ -9,6 +9,7 @@ import { calculateFullScore, isCloseMatch, isArtistMatch } from '../services/sco
 import { resolvePlayableCard, PreviewUnavailableError } from '../services/preview-service';
 import { resolveCardYear } from '../services/spotify-year-service';
 import { buildRefillCards, cardKey } from '../services/deck-service';
+import { DurableObjectRecentPickStore } from '../db/repositories/durable-object-repository';
 import type { GuessSubmission } from '../types';
 import type { Env } from '../env';
 
@@ -367,6 +368,7 @@ export class MatchRoom extends DurableObject {
       listener: null,
       voting: null,
       drawnKeys: [],
+      recentGroup: typeof command.payload.recentGroup === 'string' ? command.payload.recentGroup : undefined,
     };
     this.persistState();
 
@@ -458,6 +460,7 @@ export class MatchRoom extends DurableObject {
     }
 
     this.startRound(card);
+    await this.rememberDrawn(card);
 
     return {
       accepted: true,
@@ -476,6 +479,21 @@ export class MatchRoom extends DurableObject {
     const resolved = await resolveCardYear(card, this.env as Env);
     if (resolved.yearUnknown && this.gameMode() === 'timeline') return null;
     return resolved;
+  }
+
+  /**
+   * Cross-match repeat protection: a song counts as heard by the group once
+   * it is actually drawn — not when it merely sits in a deck. Best effort:
+   * a registry hiccup must never cost the draw.
+   */
+  private async rememberDrawn(card: Card): Promise<void> {
+    const group = this.state?.recentGroup;
+    if (group === undefined) return;
+    try {
+      await new DurableObjectRecentPickStore(this.env as Env).rememberKeys(group, [cardKey(card)]);
+    } catch (err) {
+      console.warn('[MatchRoom] could not record drawn card for repeat protection:', err);
+    }
   }
 
   /** Remember a dealt card so a refill can't bring it back. */

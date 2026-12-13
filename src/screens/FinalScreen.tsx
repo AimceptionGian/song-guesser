@@ -122,7 +122,11 @@ export default function FinalScreen() {
 
   const { players } = state;
   const sorted = [...players].sort((a, b) => b.score - a.score);
-  const winner = sorted[0];
+  // Equal points, equal place (1, 1, 3): a tie at the top is a shared win,
+  // not decided by who happened to come first in the lobby.
+  const rankOf = (score: number) => 1 + players.filter((p) => p.score > score).length;
+  const winners = sorted.filter((p) => p.score === sorted[0]?.score);
+  const isTie = winners.length > 1;
 
   // The lobby of this match, if this device is in it (not in the solo flow)
   const session = getLobbySession();
@@ -184,7 +188,7 @@ export default function FinalScreen() {
           className="heading-xl outline-text"
           style={{ WebkitTextStroke: '2px var(--gold)' }}
         >
-          Gewinner
+          {isTie ? 'Gleichstand' : 'Gewinner'}
         </div>
         <div
           className="display"
@@ -195,10 +199,10 @@ export default function FinalScreen() {
             textShadow: '4px 4px 0 rgba(255,79,163,0.45)',
           }}
         >
-          {winner?.avatar} {winner?.name}
+          {winners.map((w) => `${w.avatar} ${w.name}`).join(' & ')}
         </div>
         <div className="serif-note" style={{ fontSize: 'clamp(1.1rem, 4vw, 1.4rem)', color: 'var(--lime)', marginTop: 6 }}>
-          {winner?.score} Punkte — was für ein Ohr!
+          {winners[0]?.score} Punkte — {isTie ? 'ihr teilt euch den Sieg!' : 'was für ein Ohr!'}
         </div>
       </div>
 
@@ -211,7 +215,8 @@ export default function FinalScreen() {
           <span style={{ flex: 1, height: 1, background: 'var(--line)', alignSelf: 'center' }} />
         </div>
         {sorted.map((p, i) => {
-          const isGold = i === 0;
+          const rank = rankOf(p.score);
+          const isGold = rank === 1;
           return (
             <div
               key={p.id}
@@ -240,10 +245,10 @@ export default function FinalScreen() {
                   width: 36,
                   textAlign: 'center',
                   flexShrink: 0,
-                  color: isGold ? 'var(--gold)' : i === 1 ? 'var(--muted)' : 'var(--dim)',
+                  color: isGold ? 'var(--gold)' : rank === 2 ? 'var(--muted)' : 'var(--dim)',
                 }}
               >
-                {String(i + 1).padStart(2, '0')}
+                {String(rank).padStart(2, '0')}
               </span>
               <div
                 style={{

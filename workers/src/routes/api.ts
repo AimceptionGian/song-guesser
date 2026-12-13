@@ -26,7 +26,7 @@ import { catalogService } from '../services/catalog-service';
 import { createSession, extractTokenFromRequest, validateSession } from '../services/auth-service';
 import { historyService } from '../services/history-service';
 import { spotifyClientIds, isSpotifyUserRegistered } from '../services/spotify-apps';
-import { buildDeck } from '../services/deck-service';
+import { buildDeck, recentGroupKey } from '../services/deck-service';
 import { getListenerAvailability } from '../services/listener-service';
 import type { HistoryTrack } from '../adapters/history-provider';
 import type { CreateLobbyRequest, JoinLobbyRequest, LobbySettings, GameMode } from '../types';
@@ -426,6 +426,7 @@ api.post('/games/:code/start', async (c) => {
     payload: {
       players: lobby.players.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar })),
       totalRounds: lobby.settings.totalRounds,
+      recentGroup: recentGroupKey(lobby),
       settings: {
         // Lobbies created before game modes existed have no gameMode
         gameMode: lobby.settings.gameMode ?? 'timeline',

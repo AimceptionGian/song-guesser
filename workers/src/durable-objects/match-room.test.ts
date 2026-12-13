@@ -84,7 +84,8 @@ vi.mock('../services/deck-service', async (importOriginal) => {
 
 import { calculateFullScore } from '../services/scoring-service';
 import { resolvePlayableCard, PreviewUnavailableError } from '../services/preview-service';
-import { buildRefillCards } from '../services/deck-service';
+import { buildRefillCards, cardKey } from '../services/deck-service';
+import { DurableObjectRecentPickStore } from '../db/repositories/durable-object-repository';
 import { resolveCardYear } from '../services/spotify-year-service';
 
 /** calculateFullScore result where the guesser missed artist + title. */
@@ -1424,6 +1425,37 @@ describe('MatchRoom Durable Object', () => {
       await cmd(room, 'vote_reveal', { playerId: 'p2', artistOk: true, titleOk: true });
       const data = await cmd(room, 'remove_player', { playerId: 'p3' });
       expect(data.state.phase).toBe('round_result');
+    });
+  });
+
+  // ─── Repeat protection: drawn cards are recorded for the group ───
+
+  describe('repeat protection', () => {
+    it('records each drawn card for the match group', async () => {
+      const remember = vi
+        .spyOn(DurableObjectRecentPickStore.prototype, 'rememberKeys')
+        .mockResolvedValue();
+      await cmd(room, 'start_match', { ...startPayload(), recentGroup: 'anna|gian' });
+      const data = await cmd(room, 'draw_card', { playerId: 'p1' });
+      const card = data.state.currentCard;
+      expect(remember).toHaveBeenCalledWith('anna|gian', [cardKey(card)]);
+      remember.mockRestore();
+    });
+
+    it('records nothing without a group, and a failing store never blocks the draw', async () => {
+      const remember = vi
+        .spyOn(DurableObjectRecentPickStore.prototype, 'rememberKeys')
+        .mockRejectedValue(new Error('registry down'));
+      await cmd(room, 'start_match', startPayload());
+      await cmd(room, 'draw_card', { playerId: 'p1' });
+      expect(remember).not.toHaveBeenCalled();
+
+      await cmd(room, 'end_match');
+      await room.fetch(new Request('http://localhost/reset', { method: 'POST' }));
+      await cmd(room, 'start_match', { ...startPayload(), recentGroup: 'g' });
+      const data = await cmd(room, 'draw_card', { playerId: 'p1' });
+      expect(data.accepted).toBe(true);
+      remember.mockRestore();
     });
   });
 });

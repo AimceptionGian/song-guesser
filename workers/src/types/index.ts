@@ -118,6 +118,8 @@ export interface MatchState {
   lastResult?: RoundReveal | null;
   /** cardKeys of every card dealt so far, so a deck refill never repeats one. */
   drawnKeys?: string[];
+  /** Repeat-protection group (deck-service recentGroupKey) drawn cards are recorded for. */
+  recentGroup?: string;
 }
 
 /** Buzzer mode: one song, everyone may buzz until someone names it. */

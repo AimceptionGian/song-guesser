@@ -428,7 +428,7 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
 
   let recency: Recency = NO_RECENCY;
   try {
-    recency = toRecency(await store.getRecentKeys());
+    recency = toRecency(await store.getRecentKeys(recentGroupKey(lobby)));
   } catch (err) {
     console.warn('[buildDeck] recent-picks lookup failed, building without repeat protection:', err);
   }
@@ -443,8 +443,6 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
     } catch (err) {
       console.warn('[buildDeck] listener deck failed:', err);
     }
-    // Only the part that can come up this match counts as played
-    if (deck?.length) await rememberDeck(store, deck.slice(-size));
     return deck;
   }
 
@@ -470,18 +468,19 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
 
   deck ??= await buildRandomHitsDeck(env, size, recency);
 
-  if (deck?.length) await rememberDeck(store, deck);
-
   return deck;
 }
 
-async function rememberDeck(store: DurableObjectRecentPickStore, deck: Card[]): Promise<void> {
-  try {
-    // The whole deck is recorded, not just the cards that end up being
-    // drawn: that keeps this to one write per match instead of a registry
-    // round trip on every draw, and the pool is deep enough to afford it.
-    await store.rememberKeys(deck.map(dedupeKey));
-  } catch (err) {
-    console.warn('[buildDeck] could not record the deck for repeat protection:', err);
-  }
+/**
+ * Who the repeat protection is kept for: the players' names, normalised and
+ * sorted. Player ids are new in every lobby, names are what stays the same
+ * when the same friends meet again. A different line-up is a different
+ * group with its own memory. The MatchRoom records each drawn card under
+ * this key (see MatchRoom.rememberDrawn).
+ */
+export function recentGroupKey(lobby: Pick<Lobby, 'players'>): string {
+  return lobby.players
+    .map((p) => p.name.trim().toLowerCase())
+    .sort()
+    .join('|');
 }

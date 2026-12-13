@@ -45,3 +45,12 @@
   - Lobby-Session wird beim Laden von `/` immer wiederhergestellt, wenn die Lobby noch existiert und den Spieler enthält; nach einem beendeten Match wird dabei `reopen` aufgerufen (serverseitig nur wirksam, wenn das Match wirklich vorbei ist). Ein Einladungslink zu einer anderen Lobby hat Vorrang.
   - PWA mit `vite-plugin-pwa` (autoUpdate, nur App-Shell im Cache, `/api` nie), Icons aus `public/logo.svg` per `npx pwa-assets-generator`.
 - Consequences: `remove_player` ist wie alle Match-Befehle nicht authentifiziert (gleiches Niveau wie bisher). Wer zurück auf `/` geht, landet wieder in seiner Lobby; raus kommt man nur über „Verlassen“.
+
+## ADR 008 – Wiederholungsschutz pro Spielergruppe, Gleichstand (2026-12-13)
+- Context: Der Wiederholungsschutz war eine einzige globale Liste (150 Songs, 12 h) und merkte sich ganze Decks inkl. nie gezogener Reservekarten; so galten nach wenigen Spielen viele Top-Songs als „gehört“. Bei Punktegleichstand gewann, wer in der Lobby zuerst kam.
+- Decision:
+  - Liste pro Gruppe: Schlüssel = Spielernamen normalisiert und sortiert (`recentGroupKey`), weil Spieler-IDs pro Lobby neu sind. Andere Besetzung = eigene Liste.
+  - Gemerkt wird nur, was gezogen wird: MatchRoom schreibt jede gezogene Karte (`rememberDrawn`), `buildDeck` liest nur noch. 300 Songs, 7 Tage pro Gruppe.
+  - Keine Gewichtung nach Hördauer (Gian: nicht gewünscht), Auswahl innerhalb der Kategorie bleibt zufällig.
+  - Gleichstand: gleiche Punkte = gleicher Platz (1, 1, 3); im Finale „Gleichstand“ mit allen Siegern.
+- Consequences: Ein Namenswechsel startet eine neue Liste. Pro Zug ein Registry-Aufruf mehr (best effort). Die alte globale Liste (`recent-picks`) bleibt ungenutzt im Storage liegen.

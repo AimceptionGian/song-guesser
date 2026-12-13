@@ -115,25 +115,25 @@ describe('DurableObjectRecentPickStore', () => {
     });
     const store = new DurableObjectRecentPickStore({ LOBBY_REGISTRY: ns } as any);
 
-    expect(await store.getRecentKeys()).toEqual(['queen|bohemianrhapsody', 'abba|dancingqueen']);
+    expect(await store.getRecentKeys('anna|gian')).toEqual(['queen|bohemianrhapsody', 'abba|dancingqueen']);
   });
 
   it('tolerates a registry that has never stored picks', async () => {
     const ns = createFakeNamespace(async () => Response.json({}));
     const store = new DurableObjectRecentPickStore({ LOBBY_REGISTRY: ns } as any);
 
-    expect(await store.getRecentKeys()).toEqual([]);
+    expect(await store.getRecentKeys('anna|gian')).toEqual([]);
   });
 
   it('posts new keys to /rememberPicks', async () => {
     const ns = createFakeNamespace(async (req) => {
       expect(new URL(req.url).pathname).toBe('/rememberPicks');
-      expect(await req.json()).toEqual({ keys: ['a|b'] });
+      expect(await req.json()).toEqual({ group: 'anna|gian', keys: ['a|b'] });
       return Response.json({ ok: true });
     });
     const store = new DurableObjectRecentPickStore({ LOBBY_REGISTRY: ns } as any);
 
-    await store.rememberKeys(['a|b']);
+    await store.rememberKeys('anna|gian', ['a|b']);
     expect(ns.stub.fetch).toHaveBeenCalledOnce();
   });
 
@@ -141,7 +141,7 @@ describe('DurableObjectRecentPickStore', () => {
     const ns = createFakeNamespace(async () => Response.json({ ok: true }));
     const store = new DurableObjectRecentPickStore({ LOBBY_REGISTRY: ns } as any);
 
-    await store.rememberKeys([]);
+    await store.rememberKeys('anna|gian', []);
     expect(ns.stub.fetch).not.toHaveBeenCalled();
   });
 });

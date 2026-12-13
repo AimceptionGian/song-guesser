@@ -57,14 +57,14 @@ export class DurableObjectRecentPickStore {
   constructor(private env: Env) {}
 
   /** Oldest first, so the index doubles as a least-recently-played rank. */
-  async getRecentKeys(): Promise<string[]> {
-    const { keys } = await registryCall<{ keys: string[] }>(this.env, '/getRecentPicks', {});
+  async getRecentKeys(group: string): Promise<string[]> {
+    const { keys } = await registryCall<{ keys: string[] }>(this.env, '/getRecentPicks', { group });
     return keys ?? [];
   }
 
-  async rememberKeys(keys: string[]): Promise<void> {
+  async rememberKeys(group: string, keys: string[]): Promise<void> {
     if (keys.length === 0) return;
-    await registryCall(this.env, '/rememberPicks', { keys });
+    await registryCall(this.env, '/rememberPicks', { group, keys });
   }
 }
 
