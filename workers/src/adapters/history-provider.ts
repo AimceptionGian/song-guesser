@@ -21,6 +21,11 @@ export interface HistoryTrack {
    * Absent on histories synced before it existed (see listenWeight).
    */
   weight?: number;
+  /**
+   * Uploaded exports only: the periods this is a top song of — "recent"
+   * (last 12 months, same songs as isTop), "all" or a year ("2023").
+   */
+  periods?: string[];
 }
 
 export interface PlayerHistory {

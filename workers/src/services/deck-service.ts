@@ -296,7 +296,7 @@ export async function buildHistoryDeck(
 ): Promise<Card[] | undefined> {
   const histories = await new DurableObjectHistoryStore(env).getHistories(lobby.id);
   const playerIds = lobby.players.map((p) => p.id);
-  const pool = buildCategoryPool(category, histories, playerIds);
+  const pool = buildCategoryPool(category, histories, playerIds, lobby.settings.topPeriod);
   const minPool = minPoolFor(category);
 
   if (pool.length < minPool) {

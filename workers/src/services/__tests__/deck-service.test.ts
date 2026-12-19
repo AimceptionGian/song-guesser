@@ -327,6 +327,24 @@ describe('deck-service', () => {
       expect(deck![0].previewQuery).toMatch(/^Artist One Song \d+$/);
     });
 
+    it('deals well_known from the period the host picked', async () => {
+      const track = (period: string, i: number) => ({
+        id: `${period}-${i}`, title: `Song ${period} ${i}`, artist: `Artist ${i}`,
+        playedAt: new Date().toISOString(), source: 'upload' as const,
+        periods: [period], ...(period === 'recent' ? { isTop: true } : {}),
+      });
+      vi.spyOn(historyStore.DurableObjectHistoryStore.prototype, 'getHistories').mockResolvedValueOnce({
+        p1: ['recent', '2022'].flatMap((p) => Array.from({ length: 20 }, (_, i) => track(p, i))),
+      });
+      const lobby = makeLobby({ players: [{ id: 'p1', name: 'A', avatar: '', joinedAt: 0 }] });
+      lobby.settings = { ...lobby.settings, topPeriod: '2022' };
+
+      const deck = await buildHistoryDeck(NO_SPOTIFY_ENV, lobby, 'well_known', 20);
+
+      expect(deck).toHaveLength(20);
+      expect(deck!.every((c) => c.id.startsWith('2022-'))).toBe(true);
+    });
+
     it.each(['heard_by_any', 'well_known'])(
       'gives every player an equal share in %s even when one history is much bigger',
       async (category) => {

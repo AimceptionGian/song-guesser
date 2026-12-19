@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
-import { ExportAggregator, readSpotifyExport, MAX_WEIGHT, MIN_PLAY_MS, TOP_TRACKS } from '../spotify-export';
+import { ExportAggregator, readSpotifyExport, MAX_WEIGHT, MIN_PLAY_MS, TOP_TRACKS, MAX_UPLOAD_TRACKS } from '../spotify-export';
 
 const play = (title: string, artist: string, ms = 200_000, ts = '2024-01-01T10:00:00Z', id = title) => ({
   ts,
@@ -58,6 +58,42 @@ describe('ExportAggregator', () => {
     agg.addFile(Array.from({ length: TOP_TRACKS + 5 }, (_, i) => play(`S${i}`, 'X')));
     const { tracks } = agg.summary();
     expect(tracks.filter((t) => t.isTop)).toHaveLength(TOP_TRACKS);
+  });
+});
+
+describe('top-song periods', () => {
+  /** `n` songs, each played `times` times in the given month. */
+  const songs = (prefix: string, n: number, month: string, times = 1) =>
+    Array.from({ length: n * times }, (_, i) => play(`${prefix}${i % n}`, 'X', 200_000, `${month}-15T10:00:00Z`));
+  const summarize = (...plays: ReturnType<typeof songs>[]) => {
+    const agg = new ExportAggregator();
+    agg.addFile(plays.flat());
+    return agg.summary().tracks;
+  };
+
+  it('tags songs with their periods; isTop means the last 12 months, not all time', () => {
+    const tracks = summarize(songs('Alt', 20, '2021-05', 3), songs('Neu', 20, '2024-03'), songs('Selten', 2, '2019-01'));
+    const of = (title: string) => tracks.find((t) => t.title === title)!;
+    expect(of('Alt0').periods).toEqual(['all', '2021']);
+    expect(of('Alt0').isTop).toBeUndefined();
+    expect(of('Neu0').periods).toEqual(['recent', 'all', '2024']);
+    expect(of('Neu0').isTop).toBe(true);
+    // Two songs are too few to offer 2019
+    expect(of('Selten0').periods).toEqual(['all']);
+  });
+
+  it('counts the 12 months back from the last play, across the turn of the year', () => {
+    const tracks = summarize(songs('Davor', 20, '2023-03', 5), songs('Erster', 20, '2023-04'), songs('Letzter', 20, '2024-03'));
+    const recent = tracks.filter((t) => t.isTop).map((t) => t.title);
+    expect(recent).toHaveLength(40);
+    expect(recent.some((t) => t.startsWith('Davor'))).toBe(false);
+  });
+
+  it('keeps period songs that are not among the most played overall, within the limit', () => {
+    const tracks = summarize(songs('Alt', MAX_UPLOAD_TRACKS, '2020-01', 2), songs('Neu', 20, '2024-03'));
+    expect(tracks).toHaveLength(MAX_UPLOAD_TRACKS);
+    expect(tracks.filter((t) => t.title.startsWith('Neu') && t.isTop)).toHaveLength(20);
+    expect(new Set(tracks.map((t) => t.id)).size).toBe(MAX_UPLOAD_TRACKS);
   });
 });
 

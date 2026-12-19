@@ -63,6 +63,8 @@ export interface LobbySettings {
   guessMode: GuessMode;
   /** Timeline mode: answer time limit in seconds for the active player; 0 = no limit. */
   answerTimeSec: number;
+  /** Period "Eure Top-Songs" draws from: "recent" (default), "all" or a year. See resolveTopPeriod. */
+  topPeriod?: string;
 }
 
 /**

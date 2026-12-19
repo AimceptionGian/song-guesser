@@ -17,6 +17,12 @@ export const MAX_UPLOAD_TRACKS = 1000;
 /** The most played songs count as top tracks (category "Eure Top-Songs"). */
 export const TOP_TRACKS = 200;
 
+/** Top songs per single year; fewer, so many years still fit the upload. */
+export const YEAR_TOP_TRACKS = 100;
+
+/** Periods with fewer songs than this are not offered. */
+export const MIN_PERIOD_SONGS = 20;
+
 /** Spotify itself counts a stream from 30 seconds on; skips don't count. */
 export const MIN_PLAY_MS = 30_000;
 
@@ -57,6 +63,13 @@ interface SongStats {
   plays: number;
   msPlayed: number;
   lastPlayed: string;
+  /** Plays per month ("2024-01"), for the top songs of a period. */
+  months: Map<string, PlayCount>;
+}
+
+interface PlayCount {
+  plays: number;
+  msPlayed: number;
 }
 
 export interface ExportSummary {
@@ -83,21 +96,29 @@ export class ExportAggregator {
       const play = toPlay(raw);
       if (!play || play.ms < MIN_PLAY_MS || CHAPTER_TITLE.test(play.title)) continue;
       const key = `${play.artist.toLowerCase()}|${play.title.toLowerCase()}`;
-      const song = this.songs.get(key);
-      if (song) {
-        song.plays++;
-        song.msPlayed += play.ms;
-        if (play.at > song.lastPlayed) song.lastPlayed = play.at;
-        song.trackId ??= play.trackId;
-      } else {
-        this.songs.set(key, {
+      let song = this.songs.get(key);
+      if (!song) {
+        song = {
           title: play.title,
           artist: play.artist,
           trackId: play.trackId,
-          plays: 1,
-          msPlayed: play.ms,
+          plays: 0,
+          msPlayed: 0,
           lastPlayed: play.at,
-        });
+          months: new Map(),
+        };
+        this.songs.set(key, song);
+      }
+      song.plays++;
+      song.msPlayed += play.ms;
+      if (play.at > song.lastPlayed) song.lastPlayed = play.at;
+      song.trackId ??= play.trackId;
+      const month = /^\d{4}-\d{2}/.exec(play.at)?.[0];
+      if (month) {
+        const count = song.months.get(month) ?? { plays: 0, msPlayed: 0 };
+        count.plays++;
+        count.msPlayed += play.ms;
+        song.months.set(month, count);
       }
       added++;
     }
@@ -106,22 +127,80 @@ export class ExportAggregator {
     return added;
   }
 
+  /**
+   * The songs to upload: the top songs of every period, each tagged with the
+   * periods it belongs to, filled up with the most played songs overall.
+   */
   summary(): ExportSummary {
-    const ranked = Array.from(this.songs.values())
-      .sort((a, b) => b.plays - a.plays || b.msPlayed - a.msPlayed)
-      .slice(0, MAX_UPLOAD_TRACKS);
+    const ranked = Array.from(this.songs.values()).sort(byPlays);
+    const periods = topSongsByPeriod(ranked);
+    const periodsOf = new Map<SongStats, string[]>();
+    for (const [period, songs] of periods) {
+      for (const song of songs) periodsOf.set(song, [...(periodsOf.get(song) ?? []), period]);
+    }
+    // Too little from the last 12 months: the all-time favourites stand in
+    const topPeriod = periods.has('recent') ? 'recent' : 'all';
+    const upload = Array.from(new Set([...periodsOf.keys(), ...ranked])).slice(0, MAX_UPLOAD_TRACKS);
     const maxPlays = ranked[0]?.plays ?? 1;
-    const tracks: HistoryTrackDto[] = ranked.map((s, i) => ({
+    const tracks: HistoryTrackDto[] = upload.map((s, i) => ({
       id: s.trackId ? `spotify-${s.trackId}` : `upload-${i}`,
       title: s.title,
       artist: s.artist,
       playedAt: s.lastPlayed,
       source: 'upload',
-      ...(i < TOP_TRACKS ? { isTop: true } : {}),
+      ...(periodsOf.get(s)?.includes(topPeriod) ? { isTop: true } : {}),
+      ...(periodsOf.has(s) ? { periods: periodsOf.get(s) } : {}),
       weight: Math.max(1, Math.round((MAX_WEIGHT * s.plays) / maxPlays)),
     }));
     return { tracks, plays: this.plays, songs: this.songs.size, files: this.files };
   }
+}
+
+function byPlays(a: PlayCount, b: PlayCount): number {
+  return b.plays - a.plays || b.msPlayed - a.msPlayed;
+}
+
+/**
+ * Top songs per period id: "recent" (last 12 months), "all", then the years,
+ * newest first — that way the oldest years lose songs if the upload is full.
+ */
+function topSongsByPeriod(ranked: SongStats[]): Map<string, SongStats[]> {
+  const topOf = (count: number, includes: (month: string) => boolean): SongStats[] => {
+    const counted: Array<PlayCount & { song: SongStats }> = [];
+    for (const song of ranked) {
+      const sum = { song, plays: 0, msPlayed: 0 };
+      for (const [month, c] of song.months) {
+        if (!includes(month)) continue;
+        sum.plays += c.plays;
+        sum.msPlayed += c.msPlayed;
+      }
+      if (sum.plays > 0) counted.push(sum);
+    }
+    return counted.sort(byPlays).slice(0, count).map((c) => c.song);
+  };
+
+  const periods = new Map<string, SongStats[]>();
+  const add = (id: string, songs: SongStats[]) => {
+    if (songs.length >= MIN_PERIOD_SONGS) periods.set(id, songs);
+  };
+
+  const months = Array.from(new Set(ranked.flatMap((s) => Array.from(s.months.keys())))).sort();
+  if (months.length > 0) {
+    // Counted back from the last play, not from today: exports get old
+    const first = monthsBefore(months[months.length - 1], 11);
+    add('recent', topOf(TOP_TRACKS, (m) => m >= first));
+  }
+  periods.set('all', ranked.slice(0, TOP_TRACKS));
+  const years = Array.from(new Set(months.map((m) => m.slice(0, 4)))).reverse();
+  for (const year of years) add(year, topOf(YEAR_TOP_TRACKS, (m) => m.startsWith(year)));
+  return periods;
+}
+
+/** "2024-03", 11 → "2023-04" */
+function monthsBefore(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const total = y * 12 + (m - 1) - n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
 }
 
 function toPlay(raw: unknown): { title: string; artist: string; ms: number; at: string; trackId?: string } | null {

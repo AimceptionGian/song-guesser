@@ -54,3 +54,11 @@
   - Keine Gewichtung nach Hördauer (Gian: nicht gewünscht), Auswahl innerhalb der Kategorie bleibt zufällig.
   - Gleichstand: gleiche Punkte = gleicher Platz (1, 1, 3); im Finale „Gleichstand“ mit allen Siegern.
 - Consequences: Ein Namenswechsel startet eine neue Liste. Pro Zug ein Registry-Aufruf mehr (best effort). Die alte globale Liste (`recent-picks`) bleibt ungenutzt im Storage liegen.
+
+## ADR 009 – Zeitraum für „Eure Top-Songs“ (2026-12-19)
+- Context: Hochgeladene Exporte lieferten als Top-Songs die meistgehörten der ganzen History, nicht die aktuellen.
+- Decision:
+  - Der Host wählt den Zeitraum für alle (`settings.topPeriod`): letzte 12 Monate (Standard), ein Jahr oder alles. Einer für alle, damit niemand sich eine Zeit aussucht, in der nur er sich auskennt. Songs werden nicht angezeigt (Spoiler).
+  - Alle oder keiner (Gian): Wählbar nur, wenn jeder Spieler einen Export hochgeladen hat, und nur Jahre, in denen alle Top-Songs haben (`getTopPeriods`). Sonst gelten die aktuellen Tops (`isTop`): bei Spotify-Sync wie bisher, bei einem Export die letzten 12 Monate.
+  - Der Browser markiert Songs beim Auswerten mit `periods` (Top 200 für 12 Monate und alles, Top 100 pro Jahr, mind. 20 Songs). Die 12 Monate zählen ab der letzten Wiedergabe im Export.
+- Consequences: `isTop` heisst bei Uploads neu „letzte 12 Monate“. Uploads von vorher haben keine `periods` und müssen neu hochgeladen werden. Die höchstens 1000 Songs enthalten jetzt zuerst die Top-Songs aller Zeiträume, danach die insgesamt meistgehörten. Die Wahl wird nicht für die nächste Lobby gemerkt.

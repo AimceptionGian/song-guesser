@@ -118,16 +118,47 @@ export function buildSharedPools(
   return { songs, artistSongs };
 }
 
+/** Default period of "Eure Top-Songs": the last 12 months. */
+export const DEFAULT_TOP_PERIOD = 'recent';
+
+/**
+ * Periods the host can pick for "Eure Top-Songs". Only an uploaded export
+ * has them, so it's all or nothing: empty unless every player uploaded one,
+ * and a year only counts when every player has top songs in it.
+ */
+export function getTopPeriods(histories: Record<string, HistoryTrack[]>, allPlayerIds: string[]): string[] {
+  const perPlayer = allPlayerIds.map(
+    (pid) => new Set((histories[pid] ?? []).flatMap((t) => t.periods ?? []))
+  );
+  if (perPlayer.length === 0 || perPlayer.some((p) => p.size === 0)) return [];
+  const years = Array.from(perPlayer[0])
+    .filter((p) => /^\d{4}$/.test(p) && perPlayer.every((periods) => periods.has(p)))
+    .sort()
+    .reverse();
+  return [DEFAULT_TOP_PERIOD, ...years, 'all'];
+}
+
+/** The period in effect: the host's choice if the lobby can play it, else the default. */
+export function resolveTopPeriod(
+  histories: Record<string, HistoryTrack[]>,
+  allPlayerIds: string[],
+  wanted?: string
+): string {
+  return wanted && getTopPeriods(histories, allPlayerIds).includes(wanted) ? wanted : DEFAULT_TOP_PERIOD;
+}
+
 /**
  * Build the candidate song pool for a history-based category.
  * `histories` maps playerId → that player's synced tracks;
  * `allPlayerIds` is everyone in the lobby (relevant for heard_by_all).
+ * `topPeriod` is the host's period for well_known.
  * Returns [] for unknown or non-history categories.
  */
 export function buildCategoryPool(
   category: string,
   histories: Record<string, HistoryTrack[]>,
-  allPlayerIds: string[]
+  allPlayerIds: string[],
+  topPeriod?: string
 ): HistoryTrack[] {
   const playerLists = Object.values(histories);
   if (playerLists.length === 0) return [];
@@ -150,9 +181,12 @@ export function buildCategoryPool(
   switch (category) {
     case 'heard_by_any':
       return union(playerLists, () => true);
-    case 'well_known':
+    case 'well_known': {
       // Union of top tracks only
-      return union(playerLists, (t) => !!t.isTop);
+      const period = resolveTopPeriod(histories, allPlayerIds, topPeriod);
+      return union(playerLists, (t) =>
+        period === DEFAULT_TOP_PERIOD ? !!t.isTop : !!t.periods?.includes(period));
+    }
     case 'heard_by_all': {
       // Shared songs first, then songs by artists every player listens to
       const { songs, artistSongs } = buildSharedPools(histories, allPlayerIds);
@@ -175,7 +209,8 @@ export interface CategoryAvailability {
  */
 export function getCategoryAvailability(
   histories: Record<string, HistoryTrack[]>,
-  allPlayerIds: string[]
+  allPlayerIds: string[],
+  topPeriod?: string
 ): Record<string, CategoryAvailability> {
   const result: Record<string, CategoryAvailability> = {};
   const syncedCount = allPlayerIds.filter((pid) => histories[pid]?.length).length;
@@ -193,7 +228,7 @@ export function getCategoryAvailability(
       result[def.name] = { eligible: false, totalSongs: 0, reason: 'Alle Spieler müssen Spotify verbinden' };
       continue;
     }
-    const pool = buildCategoryPool(def.name, histories, allPlayerIds);
+    const pool = buildCategoryPool(def.name, histories, allPlayerIds, topPeriod);
     const min = minPoolFor(def.name);
     result[def.name] = pool.length >= min
       ? { eligible: true, totalSongs: pool.length }

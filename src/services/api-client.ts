@@ -90,6 +90,8 @@ export interface HistoryTrackDto {
   isTop?: boolean;
   /** How much the player listens to the song (top ranks + recent plays + liked). */
   weight?: number;
+  /** Uploaded exports only: periods the song is a top song of ("recent", "all", "2023"). */
+  periods?: string[];
 }
 
 export interface TrackSuggestion {
@@ -198,6 +200,10 @@ export interface LobbyData {
   categoryAvailability?: Record<string, CategoryAvailability>;
   /** Game modes that need something from the lobby (listener: synced histories). */
   modeAvailability?: Partial<Record<GameMode, CategoryAvailability>>;
+  /** Periods "Eure Top-Songs" can draw from; empty unless everyone uploaded an export. */
+  topPeriods?: string[];
+  /** The period in effect ("recent" = last 12 months). */
+  topPeriod?: string;
 }
 
 // ─── Lobby preferences (persisted per browser, pre-fill the next lobby) ───
@@ -335,7 +341,7 @@ export const api = {
   },
 
   /** Update lobby settings (host only) */
-  updateSettings(code: string, settings: Partial<LobbyPrefs>): Promise<{ success: boolean; settings?: LobbyData['settings'] }> {
+  updateSettings(code: string, settings: Partial<LobbyPrefs> & { topPeriod?: string }): Promise<{ success: boolean; settings?: LobbyData['settings'] }> {
     return apiFetch(`/lobbies/${code}/settings`, { method: 'POST', body: settings });
   },
 

@@ -4,6 +4,8 @@ import {
   getCategoryDescription,
   buildCategoryPool,
   getCategoryAvailability,
+  getTopPeriods,
+  resolveTopPeriod,
   MIN_CATEGORY_POOL,
   MIN_SHARED_POOL,
 } from '../category-service';
@@ -27,6 +29,40 @@ function makeTracks(n: number, prefix = 't', overrides: Partial<HistoryTrack> = 
 }
 
 describe('category-service', () => {
+  describe('top-song periods', () => {
+    const recent = (prefix: string) => makeTracks(10, `${prefix}r`, { isTop: true, periods: ['recent', 'all'] });
+    const year = (prefix: string, y: string) => makeTracks(12, `${prefix}${y}`, { periods: [y] });
+    const exportA = [...recent('a'), ...year('a', '2022'), ...year('a', '2023')];
+    const exportB = [...recent('b'), ...year('b', '2023')];
+    const synced = makeTracks(10, 's', { isTop: true });
+
+    it('offers only years every player has, newest first', () => {
+      expect(getTopPeriods({ a: exportA }, ['a'])).toEqual(['recent', '2023', '2022', 'all']);
+      expect(getTopPeriods({ a: exportA, b: exportB }, ['a', 'b'])).toEqual(['recent', '2023', 'all']);
+    });
+
+    it('offers nothing unless every player uploaded an export', () => {
+      expect(getTopPeriods({ a: exportA, b: synced }, ['a', 'b'])).toEqual([]);
+      expect(getTopPeriods({ a: exportA }, ['a', 'b'])).toEqual([]);
+      expect(getTopPeriods({}, [])).toEqual([]);
+    });
+
+    it('well_known draws from the chosen year', () => {
+      const pool = buildCategoryPool('well_known', { a: exportA, b: exportB }, ['a', 'b'], '2023');
+      expect(pool).toHaveLength(24);
+      expect(pool.every((t) => t.periods?.includes('2023'))).toBe(true);
+      const avail = getCategoryAvailability({ a: exportA, b: exportB }, ['a', 'b'], '2023');
+      expect(avail.well_known.totalSongs).toBe(24);
+    });
+
+    it('falls back to the current top songs once a player without export is in', () => {
+      expect(resolveTopPeriod({ a: exportA, b: synced }, ['a', 'b'], '2023')).toBe('recent');
+      const pool = buildCategoryPool('well_known', { a: exportA, b: synced }, ['a', 'b'], '2023');
+      expect(pool).toHaveLength(20);
+      expect(pool.every((t) => t.isTop)).toBe(true);
+    });
+  });
+
   describe('getAvailableCategories', () => {
     it('should return all categories when history access is available', () => {
       const categories = getAvailableCategories(true);

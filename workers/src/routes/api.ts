@@ -19,6 +19,9 @@ import {
   validateCategoryEligibility,
   getCategoryDefinition,
   getCategoryAvailability,
+  getTopPeriods,
+  resolveTopPeriod,
+  DEFAULT_TOP_PERIOD,
 } from '../services/category-service';
 import { DurableObjectHistoryStore } from '../db/repositories/durable-object-repository';
 import { SpotifyHistoryProvider, MAX_IMPORTED_TRACKS } from '../adapters/spotify-history-provider';
@@ -79,11 +82,15 @@ api.get('/lobbies/:code', async (c) => {
   const playerIds = lobby.players.map((p) => p.id);
   let playersWithHistory: string[] = [];
   let categoryAvailability: ReturnType<typeof getCategoryAvailability> = {};
+  let topPeriods: string[] = [];
+  let topPeriod = DEFAULT_TOP_PERIOD;
   let modeAvailability: Partial<Record<GameMode, ReturnType<typeof getListenerAvailability>>> = {};
   try {
     const histories = await new DurableObjectHistoryStore(c.env).getHistories(lobby.id);
     playersWithHistory = playerIds.filter((pid) => histories[pid]?.length);
-    categoryAvailability = getCategoryAvailability(histories, playerIds);
+    categoryAvailability = getCategoryAvailability(histories, playerIds, lobby.settings.topPeriod);
+    topPeriods = getTopPeriods(histories, playerIds);
+    topPeriod = resolveTopPeriod(histories, playerIds, lobby.settings.topPeriod);
     modeAvailability = { listener: getListenerAvailability(histories, playerIds) };
   } catch (err) {
     console.warn('[lobbies] history enrichment failed:', err);
@@ -91,12 +98,12 @@ api.get('/lobbies/:code', async (c) => {
     modeAvailability = { listener: getListenerAvailability({}, playerIds) };
   }
 
-  return c.json({ ...publicLobby(lobby), playersWithHistory, categoryAvailability, modeAvailability });
+  return c.json({ ...publicLobby(lobby), playersWithHistory, categoryAvailability, modeAvailability, topPeriods, topPeriod });
 });
 
 /**
  * Host updates lobby settings before the match starts.
- * Adjustable: totalRounds, gameMode, guessMode, answerTimeSec.
+ * Adjustable: totalRounds, gameMode, guessMode, answerTimeSec, topPeriod.
  */
 api.post('/lobbies/:code/settings', async (c) => {
   const code = c.req.param('code');
@@ -105,6 +112,7 @@ api.post('/lobbies/:code/settings', async (c) => {
     gameMode?: string;
     guessMode?: string;
     answerTimeSec?: number;
+    topPeriod?: string;
   }>();
   const lobby = await getLobbyByCode(code);
 
@@ -140,6 +148,13 @@ api.post('/lobbies/:code/settings', async (c) => {
       return c.json({ error: `gameMode must be one of ${GAME_MODES.join(', ')}` }, 400);
     }
     patch.gameMode = body.gameMode as GameMode;
+  }
+
+  if (body.topPeriod !== undefined) {
+    if (typeof body.topPeriod !== 'string' || !/^(recent|all|\d{4})$/.test(body.topPeriod)) {
+      return c.json({ error: 'topPeriod must be "recent", "all" or a year' }, 400);
+    }
+    patch.topPeriod = body.topPeriod;
   }
 
   if (Object.keys(patch).length === 0) {

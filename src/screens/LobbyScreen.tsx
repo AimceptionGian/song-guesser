@@ -27,6 +27,12 @@ import {
 } from '../services/spotify-auth';
 import { readSpotifyExport } from '../services/spotify-export';
 
+/** Period of "Eure Top-Songs": "recent", "all" or a year */
+function periodLabel(id: string): string {
+  if (id === 'recent') return 'Letzte 12 Monate';
+  return id === 'all' ? 'Alles' : id;
+}
+
 type LobbyPhase = 'form' | 'lobby';
 type HistoryStatus = 'idle' | 'syncing' | 'done' | 'error';
 
@@ -114,6 +120,9 @@ export default function LobbyScreen() {
   const [selectedCategory, setSelectedCategory] = useState<string>(DEFAULT_CATEGORY);
   const [categoryAvailability, setCategoryAvailability] = useState<Record<string, CategoryAvailability>>({});
   const [modeAvailability, setModeAvailability] = useState<Partial<Record<GameMode, CategoryAvailability>>>({});
+  // Periods for "Eure Top-Songs"; empty unless everyone uploaded an export
+  const [topPeriods, setTopPeriods] = useState<string[]>([]);
+  const [topPeriod, setTopPeriod] = useState('recent');
   const [playersWithHistory, setPlayersWithHistory] = useState<string[]>([]);
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('idle');
   // The auto-imported cache predates the richer history sync
@@ -168,6 +177,8 @@ export default function LobbyScreen() {
         setSelectedCategory(lobby.category ?? DEFAULT_CATEGORY);
         setCategoryAvailability(lobby.categoryAvailability ?? {});
         setModeAvailability(lobby.modeAvailability ?? {});
+        setTopPeriods(lobby.topPeriods ?? []);
+        setTopPeriod(lobby.topPeriod ?? 'recent');
         setPlayersWithHistory(lobby.playersWithHistory ?? []);
         // If host started the game, auto-navigate
         if (lobby.state === 'starting' || lobby.state === 'in_game') {
@@ -564,6 +575,19 @@ export default function LobbyScreen() {
     }
   };
 
+  /** Not remembered for the next lobby: that one starts with the last 12 months again. */
+  const handleChangeTopPeriod = async (period: string) => {
+    if (!isHost || period === topPeriod) return;
+    const previous = topPeriod;
+    setTopPeriod(period); // optimistic
+    try {
+      await api.updateSettings(lobbyCode, { topPeriod: period });
+    } catch {
+      setTopPeriod(previous);
+      setError('Zeitraum konnte nicht gespeichert werden.');
+    }
+  };
+
   const handleChangeRounds = (delta: number) => {
     if (!lobbySettings) return;
     const next = Math.max(3, Math.min(10, lobbySettings.totalRounds + delta));
@@ -787,7 +811,7 @@ export default function LobbyScreen() {
               <div style={{ color: 'var(--dim)', marginTop: 6 }}>
                 In Spotify unter Konto → Datenschutz den „erweiterten Streamingverlauf“ anfordern, dann die ZIP
                 (oder die Dateien „Streaming_History_Audio_…json“) hier wählen. Ausgewertet wird im Browser;
-                in die Lobby kommen nur deine 1000 meistgehörten Songs.
+                in die Lobby kommen nur höchstens 1000 deiner meistgehörten Songs.
               </div>
             )}
           </div>
@@ -911,6 +935,39 @@ export default function LobbyScreen() {
               );
             })}
           </div>
+          {selectedCategory === 'well_known' && lobbySettings?.gameMode !== 'listener' && (
+            <div className="panel-inset" style={{ marginTop: 10, padding: '10px 12px', fontSize: '0.74rem', lineHeight: 1.5, color: 'var(--muted)' }}>
+              {isHost && topPeriods.length > 0 ? (
+                <>
+                  <div>Top-Songs aus</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {topPeriods.map((p) => (
+                      <button
+                        key={p}
+                        className={`chip${p === topPeriod ? ' active' : ''}`}
+                        aria-pressed={p === topPeriod}
+                        onClick={() => handleChangeTopPeriod(p)}
+                      >
+                        {periodLabel(p)}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div>
+                  Top-Songs aus: <strong style={{ color: 'var(--ink)' }}>
+                    {topPeriods.length > 0 ? periodLabel(topPeriod) : 'letzter Zeit'}
+                  </strong>
+                </div>
+              )}
+              {topPeriods.length === 0 && (
+                <div style={{ color: 'var(--dim)', marginTop: 4 }}>
+                  Ein bestimmtes Jahr geht nur, wenn alle ihre Spotify-Daten hochgeladen haben.
+                  Ältere Uploads bitte einmal neu hochladen.
+                </div>
+              )}
+            </div>
+          )}
           {!isHost && (
             <div style={{ color: 'var(--dim)', fontSize: '0.7rem', marginTop: 6, textAlign: 'center' }}>
               Der Host wählt die Kategorie
