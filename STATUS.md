@@ -29,6 +29,10 @@ Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichst
 
 Empfohlenes Modell: sonnet (Umsetzung nach klarem Vorschlag und bestehendem Muster)
 
+## Ideen von Gian (2026-12-19, noch nicht umsetzen)
+- Eigenen Verlauf/Export wieder entfernen können: aus Lobby und Browser-Cache (`sg-spotify-history*`), sonst importiert die nächste Lobby ihn wieder. `deleteHistory` gibt es im Registry schon, es fehlen Route und Knopf
+- Rangliste über mehrere Spiele, evtl. Nutzerkonten; Datenbank dafür evtl. auf dem Homeserver. Offen: wie Spieler wiedererkannt werden (IDs sind pro Lobby neu) und ob der Homeserver nötig ist (Alternative: bestehender Cloudflare-Speicher)
+
 ## Offene Nebenbefunde (nicht umgesetzt)
 - Upload ersetzt einen Spotify-Sync statt ihn zu ergänzen
 - Einstellungen, Start und Verlassen prüfen keine Tokens (nur Kick); Match-Befehle generell nicht authentifiziert
