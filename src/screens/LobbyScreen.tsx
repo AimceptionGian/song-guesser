@@ -7,6 +7,7 @@ import {
   getLobbySession,
   clearLobbySession,
   saveHistoryCache,
+  clearHistoryCache,
   getHistoryCache,
   getHistoryCacheVersion,
   getHistoryCacheSource,
@@ -402,6 +403,23 @@ export default function LobbyScreen() {
     }
   }, [lobbyCode, playerId]);
 
+  /** Take the own history (sync or upload) out of the lobby and this browser. */
+  const handleRemoveHistory = useCallback(async () => {
+    if (!window.confirm('Deinen Hörverlauf aus dem Spiel und aus diesem Browser entfernen?')) return;
+    setError(null);
+    try {
+      await api.removeHistory({ playerId, lobbyCode });
+      // Only now: if the request failed, nothing has been removed
+      clearHistoryCache();
+      setHistoryStatus('idle');
+      setHistoryOutdated(false);
+      setUploadInfo(null);
+      setPlayersWithHistory((prev) => prev.filter((id) => id !== playerId));
+    } catch {
+      setError('Hörverlauf konnte nicht entfernt werden.');
+    }
+  }, [playerId, lobbyCode]);
+
   const handleKick = useCallback(async (target: { id: string; name: string }) => {
     if (!isHost) return;
     if (!window.confirm(`${target.name} aus der Lobby entfernen?`)) return;
@@ -740,6 +758,18 @@ export default function LobbyScreen() {
                             >
                               {historyOutdated ? '↻ MEHR SONGS' : '↻'}
                             </button>
+                          )}
+                          {isSelf && historyStatus !== 'syncing' && !uploading && (
+                            <button
+                              onClick={handleRemoveHistory}
+                              title="Meinen Hörverlauf entfernen"
+                              aria-label="Meinen Hörverlauf entfernen"
+                              style={{
+                                fontSize: '0.68rem', padding: '3px 8px', borderRadius: 999, cursor: 'pointer',
+                                border: '1px solid var(--line-strong)', background: 'transparent',
+                                color: 'var(--muted)',
+                              }}
+                            >🗑</button>
                           )}
                         </>
                       ) : isSelf ? (

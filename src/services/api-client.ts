@@ -151,6 +151,15 @@ export function saveHistoryCache(tracks: HistoryTrackDto[], version: number, sou
   } catch { /* storage unavailable or quota exceeded */ }
 }
 
+/** Forget the cached history, so the next lobby doesn't import it again. */
+export function clearHistoryCache(): void {
+  try {
+    localStorage.removeItem(HISTORY_CACHE_KEY);
+    localStorage.removeItem(HISTORY_VERSION_KEY);
+    localStorage.removeItem(HISTORY_SOURCE_KEY);
+  } catch { /* storage unavailable */ }
+}
+
 export function getHistoryCacheSource(): HistorySource {
   try {
     return localStorage.getItem(HISTORY_SOURCE_KEY) === 'upload' ? 'upload' : 'spotify';
@@ -338,6 +347,11 @@ export const api = {
     success: boolean; tracks: number;
   }> {
     return apiFetch(`/history/import-cached`, { method: 'POST', body: req });
+  },
+
+  /** Take the player's history out of the lobby */
+  removeHistory(req: { playerId: string; lobbyCode: string }): Promise<{ success: boolean }> {
+    return apiFetch(`/history/remove`, { method: 'POST', body: req });
   },
 
   /** Update lobby settings (host only) */

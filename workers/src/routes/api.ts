@@ -715,6 +715,18 @@ api.post('/history/import-cached', async (c) => {
   return c.json({ success: true, tracks: capped.length });
 });
 
+/** A player takes their history (sync or upload) back out of the lobby. */
+api.post('/history/remove', async (c) => {
+  const { playerId, lobbyCode } = await c.req.json<{ playerId: string; lobbyCode: string }>();
+  if (!playerId || !lobbyCode) return c.json({ error: 'playerId and lobbyCode are required' }, 400);
+
+  const lobby = await getLobbyByCode(lobbyCode);
+  if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
+
+  await new DurableObjectHistoryStore(c.env).deleteHistory(lobby.id, playerId);
+  return c.json({ success: true });
+});
+
 /**
  * Import manually uploaded tracks as player history.
  * Accepts an array of tracks with title, artist, album (optional), playedAt.

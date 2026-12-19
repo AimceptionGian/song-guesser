@@ -13,6 +13,7 @@ Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichst
 
 ## Stand
 - Erledigt: 3d7c115 Zeitraum für Top-Songs (Worker-Tests 344, Frontend 17, tsc sauber, lokal im Browser mit 2 Spielern geprüft; CI und beide Deploys grün); davor c441818 deployt (Worker-Tests 339); davor 34046cb (CI, Deploy Frontend, Deploy Worker grün); Worker-Tests 336, Frontend 14, tsc sauber, `npm run build` erzeugt sw.js + Manifest
+- Erledigt: 🗑 neben dem eigenen Namen entfernt den Verlauf aus Lobby und Browser-Cache (`/history/remove`), lokal im Browser geprüft
 - Live bestätigt: Mehrere Spotify-Apps, Song-Liste im Snippet-Modus auf dem Handy
 - Ungeprüft: Zeitraum live – alle laden ihren Export neu hoch, „Eure Top-Songs“ wählen, Host stellt ein Jahr ein; im Spiel kommen nur Songs aus diesem Jahr
 - Ungeprüft: Gleichstand – zwei Spieler mit gleichen Punkten: Finale zeigt „Gleichstand“ und beide Namen, beide Platz 01
@@ -30,8 +31,7 @@ Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichst
 Empfohlenes Modell: sonnet (Umsetzung nach klarem Vorschlag und bestehendem Muster)
 
 ## Ideen von Gian (2026-12-19, noch nicht umsetzen)
-- Eigenen Verlauf/Export wieder entfernen können: aus Lobby und Browser-Cache (`sg-spotify-history*`), sonst importiert die nächste Lobby ihn wieder. `deleteHistory` gibt es im Registry schon, es fehlen Route und Knopf
-- Rangliste über mehrere Spiele, evtl. Nutzerkonten; Datenbank dafür evtl. auf dem Homeserver. Offen: wie Spieler wiedererkannt werden (IDs sind pro Lobby neu) und ob der Homeserver nötig ist (Alternative: bestehender Cloudflare-Speicher)
+- Rangliste über mehrere Spiele, evtl. Nutzerkonten, im bestehenden Cloudflare-Speicher. Kein Homeserver: Gian will keine Router-Ports öffnen. Offen: wie Spieler wiedererkannt werden (IDs sind pro Lobby neu)
 
 ## Offene Nebenbefunde (nicht umgesetzt)
 - Upload ersetzt einen Spotify-Sync statt ihn zu ergänzen
