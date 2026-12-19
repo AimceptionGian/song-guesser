@@ -1,18 +1,20 @@
 # Status
 
-_Stand: 2026-12-13 21:30_
+_Stand: 2026-12-19 18:16_
 
 ## Ziel
-Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichstand (ADR 008); jetzt live testen.
+Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichstand (ADR 008), Zeitraum für „Eure Top-Songs“ (ADR 009); jetzt live testen.
 
 ## Entschieden
 - Details in `docs/DECISIONS.md`: ADR 002–007, neu ADR 008 (Wiederholungsschutz pro Spielergruppe nach Namen, nur gezogene Karten; Gleichstand = geteilter Sieg)
+- ADR 009: Host wählt den Zeitraum für alle; Jahre nur, wenn alle einen Export hochgeladen haben (Gian)
 - Keine Gewichtung nach Hördauer bei „Eure Top-Songs“ (Gian: nicht gewünscht)
 - Mehrere Spotify-Apps (ADR 006) laufen live, von Gian bestätigt
 
 ## Stand
-- Erledigt: c441818 deployt (Worker-Tests 339); davor 34046cb (CI, Deploy Frontend, Deploy Worker grün); Worker-Tests 336, Frontend 14, tsc sauber, `npm run build` erzeugt sw.js + Manifest
+- Erledigt: 3d7c115 Zeitraum für Top-Songs (Worker-Tests 344, Frontend 17, tsc sauber, lokal im Browser mit 2 Spielern geprüft); davor c441818 deployt (Worker-Tests 339); davor 34046cb (CI, Deploy Frontend, Deploy Worker grün); Worker-Tests 336, Frontend 14, tsc sauber, `npm run build` erzeugt sw.js + Manifest
 - Live bestätigt: Mehrere Spotify-Apps, Song-Liste im Snippet-Modus auf dem Handy
+- Ungeprüft: Zeitraum live – alle laden ihren Export neu hoch, „Eure Top-Songs“ wählen, Host stellt ein Jahr ein; im Spiel kommen nur Songs aus diesem Jahr
 - Ungeprüft: Gleichstand – zwei Spieler mit gleichen Punkten: Finale zeigt „Gleichstand“ und beide Namen, beide Platz 01
 - Ungeprüft: Wiederholungsschutz – zwei Spiele hintereinander mit denselben Namen: keine Wiederholung gezogener Songs
 - Ungeprüft: Verlassen im Spiel – Spieler B tippt ✕ während A am Zug ist / während B am Zug ist; Spiel läuft weiter ohne B
