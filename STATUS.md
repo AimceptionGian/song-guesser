@@ -12,7 +12,7 @@ Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichst
 - Mehrere Spotify-Apps (ADR 006) laufen live, von Gian bestätigt
 
 ## Stand
-- Erledigt: 3d7c115 Zeitraum für Top-Songs (Worker-Tests 344, Frontend 17, tsc sauber, lokal im Browser mit 2 Spielern geprüft); davor c441818 deployt (Worker-Tests 339); davor 34046cb (CI, Deploy Frontend, Deploy Worker grün); Worker-Tests 336, Frontend 14, tsc sauber, `npm run build` erzeugt sw.js + Manifest
+- Erledigt: 3d7c115 Zeitraum für Top-Songs (Worker-Tests 344, Frontend 17, tsc sauber, lokal im Browser mit 2 Spielern geprüft; CI und beide Deploys grün); davor c441818 deployt (Worker-Tests 339); davor 34046cb (CI, Deploy Frontend, Deploy Worker grün); Worker-Tests 336, Frontend 14, tsc sauber, `npm run build` erzeugt sw.js + Manifest
 - Live bestätigt: Mehrere Spotify-Apps, Song-Liste im Snippet-Modus auf dem Handy
 - Ungeprüft: Zeitraum live – alle laden ihren Export neu hoch, „Eure Top-Songs“ wählen, Host stellt ein Jahr ein; im Spiel kommen nur Songs aus diesem Jahr
 - Ungeprüft: Gleichstand – zwei Spieler mit gleichen Punkten: Finale zeigt „Gleichstand“ und beide Namen, beide Platz 01
