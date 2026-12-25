@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { sfx } from '../services/sfx';
 import { api, getLobbySession, clearLobbySession } from '../services/api-client';
@@ -116,11 +116,29 @@ export default function FinalScreen() {
     }
   }, [state]);
 
+  // The host may still correct scores here, so every device follows them
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [adminMode, setAdminMode] = useState(false);
+  const [adjustError, setAdjustError] = useState('');
+  const applyScores = (list: Array<{ id: string; score: number }>) =>
+    setScores(Object.fromEntries(list.map((p) => [p.id, p.score])));
+  const gameCode = state?.gameCode;
+  useEffect(() => {
+    if (!gameCode) return;
+    const id = setInterval(() => {
+      api.getGameState(gameCode).then((s) => {
+        // A new match in the same lobby must not overwrite this result
+        if ((s.phase as string) === 'finished') applyScores(s.players);
+      }).catch(() => {});
+    }, 3000);
+    return () => clearInterval(id);
+  }, [gameCode]);
+
   if (!state) {
     return null;
   }
 
-  const { players } = state;
+  const players = state.players.map((p) => ({ ...p, score: scores[p.id] ?? p.score }));
   const sorted = [...players].sort((a, b) => b.score - a.score);
   // Equal points, equal place (1, 1, 3): a tie at the top is a shared win,
   // not decided by who happened to come first in the lobby.
@@ -131,6 +149,20 @@ export default function FinalScreen() {
   // The lobby of this match, if this device is in it (not in the solo flow)
   const session = getLobbySession();
   const lobbySession = session && (!state.gameCode || session.code === state.gameCode) ? session : null;
+
+  const canAdjust = !!gameCode && !!lobbySession?.isHost && !!lobbySession.token;
+  const handleAdjustScore = async (playerId: string, delta: number) => {
+    if (!gameCode || !lobbySession?.token) return;
+    try {
+      const res = await api.adjustScore(gameCode, {
+        hostId: lobbySession.playerId, token: lobbySession.token, playerId, delta,
+      });
+      applyScores(res.state.players);
+      setAdjustError('');
+    } catch (err) {
+      setAdjustError(err instanceof Error ? err.message : 'Punkte konnten nicht geändert werden.');
+    }
+  };
 
   // Back into the same lobby: same players, same settings, next match
   const handlePlayAgain = async () => {
@@ -281,10 +313,33 @@ export default function FinalScreen() {
               >
                 {p.score}
               </span>
+              {adminMode && [-1, 1].map((delta) => (
+                <button
+                  key={delta}
+                  onClick={() => handleAdjustScore(p.id, delta)}
+                  aria-label={`${p.name}: ein Punkt ${delta > 0 ? 'mehr' : 'weniger'}`}
+                  className="btn-ghost"
+                  style={{ width: 'auto', padding: '4px 10px', flexShrink: 0 }}
+                >
+                  {delta > 0 ? '+' : '−'}
+                </button>
+              ))}
             </div>
           );
         })}
       </div>
+
+      {canAdjust && (
+        <button
+          onClick={() => setAdminMode((on) => !on)}
+          aria-pressed={adminMode}
+          className="btn-ghost"
+          style={{ width: 'auto', marginTop: 4 }}
+        >
+          🛠 {adminMode ? 'Fertig' : 'Punkte korrigieren'}
+        </button>
+      )}
+      {adjustError && <div role="alert" style={{ color: 'var(--pink)', marginTop: 6 }}>{adjustError}</div>}
 
       {/* Wrapped-Recap: Auszeichnungen aus dem Spielverlauf */}
       {highlights.length > 0 && (

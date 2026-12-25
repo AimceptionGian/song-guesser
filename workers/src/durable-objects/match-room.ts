@@ -146,6 +146,20 @@ export class MatchRoom extends DurableObject {
       return Response.json({ accepted: true });
     }
 
+    // Host corrects a score. Deliberately not a match command: those are open
+    // to anyone over the WebSocket, this is only reached through the worker
+    // route that checks the host's token.
+    if (request.url.endsWith('/adjust-score') && request.method === 'POST') {
+      const { playerId, delta } = (await request.json()) as { playerId: string; delta: number };
+      const player = this.state?.players.find((p) => p.id === playerId);
+      if (!this.state || !player) return Response.json({ accepted: false }, { status: 404 });
+      player.score = Math.max(0, player.score + delta);
+      this.state.version = ++this.version;
+      this.persistState();
+      this.broadcastState();
+      return Response.json({ accepted: true, state: this.stateWithTransients() });
+    }
+
     // HTTP command endpoint (REST fallback for unreliable WS)
     if (request.url.endsWith('/command') && request.method === 'POST') {
       const raw = (await request.json()) as Record<string, unknown>;

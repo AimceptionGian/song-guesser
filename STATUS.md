@@ -1,17 +1,23 @@
 # Status
 
-_Stand: 2026-12-19 18:16_
+_Stand: 2026-12-25 03:20_
+
+Kurz: Antworten strenger, Host korrigiert Punkte; als Nächstes live testen
 
 ## Ziel
 Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichstand (ADR 008), Zeitraum für „Eure Top-Songs“ (ADR 009); jetzt live testen.
 
 ## Entschieden
+- ADR 010: Teil eines Titels zählt nicht mehr; Host korrigiert Punkte mit −/+ im Spiel (🛠) und im Finale
 - Details in `docs/DECISIONS.md`: ADR 002–007, neu ADR 008 (Wiederholungsschutz pro Spielergruppe nach Namen, nur gezogene Karten; Gleichstand = geteilter Sieg)
 - ADR 009: Host wählt den Zeitraum für alle; Jahre nur, wenn alle einen Export hochgeladen haben (Gian)
 - Keine Gewichtung nach Hördauer bei „Eure Top-Songs“ (Gian: nicht gewünscht)
 - Mehrere Spotify-Apps (ADR 006) laufen live, von Gian bestätigt
 
 ## Stand
+- Erledigt: strengere Titel-/Interpret-Erkennung und Punktekorrektur (Worker-Tests 348, Frontend 17, tsc und Build sauber, Route lokal per API geprüft)
+- Ungeprüft: Knöpfe −/+ im Browser (in dieser Session kein Browser) – als Host 🛠 im Spiel und „Punkte korrigieren“ im Finale; zweites Gerät zeigt den neuen Stand
+- Ungeprüft: Erkennung beim Spielen – nur Nachname (z. B. „Jackson“) zählt neu nicht
 - Erledigt: 3d7c115 Zeitraum für Top-Songs (Worker-Tests 344, Frontend 17, tsc sauber, lokal im Browser mit 2 Spielern geprüft; CI und beide Deploys grün); davor c441818 deployt (Worker-Tests 339); davor 34046cb (CI, Deploy Frontend, Deploy Worker grün); Worker-Tests 336, Frontend 14, tsc sauber, `npm run build` erzeugt sw.js + Manifest
 - Erledigt: 🗑 neben dem eigenen Namen entfernt den Verlauf aus Lobby und Browser-Cache (`/history/remove`), lokal im Browser geprüft
 - Live bestätigt: Mehrere Spotify-Apps, Song-Liste im Snippet-Modus auf dem Handy

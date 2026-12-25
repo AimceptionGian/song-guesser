@@ -1289,6 +1289,22 @@ describe('MatchRoom Durable Object', () => {
     });
   });
 
+  describe('adjust-score', () => {
+    const adjust = (playerId: string, delta: number) =>
+      room.fetch(new Request('http://localhost/adjust-score', { method: 'POST', body: JSON.stringify({ playerId, delta }) }));
+
+    it('changes the score, never below zero', async () => {
+      await cmd(room, 'start_match', startPayload([{ id: 'p1', name: 'Alice', avatar: '' }]));
+      expect(((await (await adjust('p1', 2)).json()) as any).state.players[0].score).toBe(2);
+      expect(((await (await adjust('p1', -5)).json()) as any).state.players[0].score).toBe(0);
+    });
+
+    it('rejects an unknown player', async () => {
+      await cmd(room, 'start_match', startPayload([{ id: 'p1', name: 'Alice', avatar: '' }]));
+      expect((await adjust('nobody', 1)).status).toBe(404);
+    });
+  });
+
   // ─── Removing a player mid-match ───────────────────────────
 
   describe('remove_player', () => {

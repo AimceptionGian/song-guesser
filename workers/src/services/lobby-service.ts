@@ -87,6 +87,11 @@ export async function setPlayerToken(lobbyId: string, playerId: string, token: s
   await repo.save(lobby);
 }
 
+/** The caller is the host and proves it with the session token from create/join. */
+export function isHost(lobby: Lobby, hostId: string, token: string): boolean {
+  return lobby.hostId === hostId && !!token && lobby.playerTokens?.[hostId] === token;
+}
+
 export type KickResult = 'ok' | 'not_found' | 'not_host' | 'not_in_lobby' | 'self';
 
 /**
@@ -102,7 +107,7 @@ export async function kickPlayer(
 ): Promise<KickResult> {
   const lobby = await repo.findById(lobbyId);
   if (!lobby) return 'not_found';
-  if (lobby.hostId !== hostId || !token || lobby.playerTokens?.[hostId] !== token) return 'not_host';
+  if (!isHost(lobby, hostId, token)) return 'not_host';
   if (targetId === hostId) return 'self';
   if (!lobby.players.some((p) => p.id === targetId)) return 'not_in_lobby';
   await removePlayerFromLobby(lobbyId, targetId);

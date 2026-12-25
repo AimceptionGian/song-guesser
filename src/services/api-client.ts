@@ -303,6 +303,11 @@ export const api = {
     return apiFetch(`/lobbies/${code}/kick`, { method: 'POST', body: req });
   },
 
+  /** Host corrects a player's score */
+  adjustScore(code: string, req: { hostId: string; token: string; playerId: string; delta: number }): Promise<{ accepted: boolean; state: import('../types').GameState }> {
+    return apiFetch(`/games/${code}/score`, { method: 'POST', body: req });
+  },
+
   /** Back to the same lobby after a match ("nochmal spielen") */
   reopenLobby(code: string): Promise<{ success: boolean; state: string }> {
     return apiFetch(`/lobbies/${code}/reopen`, { method: 'POST' });

@@ -270,8 +270,23 @@ describe('calculateFullScore — 4×1 point system', () => {
       expect(isCloseMatch('Should I Stay or Should I Go', 'Should I Stay or Should I Go (Remastered)')).toBe(true);
     });
 
-    it('accepts a substantial substring', () => {
-      expect(isCloseMatch('Blinding', 'Blinding Lights')).toBe(true);
+    it('rejects naming only a part of the title', () => {
+      expect(isCloseMatch('Blinding', 'Blinding Lights')).toBe(false);
+      expect(isCloseMatch('Teen', 'Smells Like Teen Spirit')).toBe(false);
+      expect(isCloseMatch('Smells Like Teen', 'Smells Like Teen Spirit')).toBe(false);
+      expect(isCloseMatch('Bohemian', 'Bohemian Rhapsody')).toBe(false);
+    });
+
+    it('ignores version suffixes, a leading article and optional parentheses', () => {
+      expect(isCloseMatch('Hotel California', 'Hotel California - Remastered 2013')).toBe(true);
+      expect(isCloseMatch('Beatles', 'The Beatles')).toBe(true);
+      expect(isCloseMatch('Satisfaction', "(I Can't Get No) Satisfaction")).toBe(true);
+      expect(isCloseMatch('I cant get no satisfaction', "(I Can't Get No) Satisfaction")).toBe(true);
+    });
+
+    it('accepts the lead name of an "X & The Y" band', () => {
+      expect(isArtistMatch('Bob Marley', 'Bob Marley & The Wailers')).toBe(true);
+      expect(isArtistMatch('Wailers', 'Bob Marley & The Wailers')).toBe(false);
     });
 
     it('rejects clearly wrong answers', () => {

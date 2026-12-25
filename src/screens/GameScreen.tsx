@@ -244,6 +244,16 @@ export default function GameScreen() {
     }
   }, [gameCode, selfId, session, syncState]);
 
+  const handleAdjustScore = useCallback(async (target: Player, delta: number) => {
+    if (!gameCode || !selfId || !session?.token) return;
+    try {
+      const { state } = await api.adjustScore(gameCode, { hostId: selfId, token: session.token, playerId: target.id, delta });
+      syncState(state);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Punkte konnten nicht geändert werden.');
+    }
+  }, [gameCode, selfId, session, syncState]);
+
   // ─── Poll game state so spectators follow the active player live ───
   // Faster while everyone races (buzzer/snippet): a buzz must show up on the
   // other phones before they buzz into an answer that's already taken.
@@ -699,10 +709,10 @@ export default function GameScreen() {
             >
               {sfxMuted ? '🔇' : '🔔'}
             </button>
-            {isHostHere && players.length > 1 && (
+            {isHostHere && (
               <button
                 onClick={() => setAdminMode((on) => !on)}
-                title={adminMode ? 'Host-Werkzeuge ausblenden' : 'Host-Werkzeuge: Spieler entfernen'}
+                title={adminMode ? 'Host-Werkzeuge ausblenden' : 'Host-Werkzeuge: Punkte korrigieren, Spieler entfernen'}
                 aria-label="Host-Werkzeuge"
                 aria-pressed={adminMode}
                 className="icon-btn"
@@ -730,7 +740,7 @@ export default function GameScreen() {
         </div>
 
         {/* Spieler-Chips — alle auf einen Blick, aktiver Spieler hervorgehoben */}
-        {players.length > 1 && (
+        {(players.length > 1 || adminMode) && (
           <div style={{
             display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap',
           }}>
@@ -760,6 +770,17 @@ export default function GameScreen() {
                   }}>
                     {leads && '👑'}{p.score}
                   </span>
+                  {adminMode && isHostHere && [-1, 1].map((delta) => (
+                    <button
+                      key={delta}
+                      onClick={() => handleAdjustScore(p, delta)}
+                      aria-label={`${p.name}: ein Punkt ${delta > 0 ? 'mehr' : 'weniger'}`}
+                      className="btn-ghost"
+                      style={{ width: 'auto', padding: '1px 8px', fontSize: '0.8rem' }}
+                    >
+                      {delta > 0 ? '+' : '−'}
+                    </button>
+                  ))}
                   {adminMode && isHostHere && p.id !== selfId && (
                     <button
                       onClick={() => handleKickInGame(p)}

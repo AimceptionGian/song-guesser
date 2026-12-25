@@ -8,6 +8,7 @@ import {
   removePlayerFromLobby,
   setPlayerToken,
   kickPlayer,
+  isHost,
   publicLobby,
   setLobbyState,
   setLobbyCategory,
@@ -259,6 +260,24 @@ api.post('/lobbies/:code/kick', async (c) => {
     default:
       return c.json({ error: 'Lobby not found' }, 404);
   }
+});
+
+/** Host corrects a player's score in the running or just finished match. */
+api.post('/games/:code/score', async (c) => {
+  const { hostId, token, playerId, delta } = await c.req
+    .json<{ hostId?: string; token?: string; playerId?: string; delta?: number }>()
+    .catch(() => ({} as Record<string, undefined>));
+  const lobby = await getLobbyByCode(c.req.param('code'));
+  if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
+  if (!hostId || !playerId || !delta || !Number.isInteger(delta) || Math.abs(delta) > 20) {
+    return c.json({ error: 'hostId, playerId and delta are required' }, 400);
+  }
+  if (!isHost(lobby, hostId, token ?? '')) {
+    return c.json({ error: 'Nur der Host kann Punkte korrigieren.' }, 403);
+  }
+  const res = await sendToDO(c.env, lobby.id, 'adjust-score', { playerId, delta });
+  if (!res.ok) return c.json({ error: 'Spieler ist nicht im Spiel.' }, 404);
+  return c.json(await res.json());
 });
 
 /**

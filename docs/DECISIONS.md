@@ -62,3 +62,10 @@
   - Alle oder keiner (Gian): Wählbar nur, wenn jeder Spieler einen Export hochgeladen hat, und nur Jahre, in denen alle Top-Songs haben (`getTopPeriods`). Sonst gelten die aktuellen Tops (`isTop`): bei Spotify-Sync wie bisher, bei einem Export die letzten 12 Monate.
   - Der Browser markiert Songs beim Auswerten mit `periods` (Top 200 für 12 Monate und alles, Top 100 pro Jahr, mind. 20 Songs). Die 12 Monate zählen ab der letzten Wiedergabe im Export.
 - Consequences: `isTop` heisst bei Uploads neu „letzte 12 Monate“. Uploads von vorher haben keine `periods` und müssen neu hochgeladen werden. Die höchstens 1000 Songs enthalten jetzt zuerst die Top-Songs aller Zeiträume, danach die insgesamt meistgehörten. Die Wahl wird nicht für die nächste Lobby gemerkt.
+
+## ADR 010 – Strengere Antworten, Punktekorrektur durch den Host (2026-12-25)
+- Context: Jede Eingabe ab 4 Zeichen, die im Titel vorkam, zählte; ein Wort von vieren reichte.
+- Decision:
+  - Die Antwort muss den ganzen Namen treffen (rund 20 % Tippfehler). Toleriert: führender Artikel, Klammern, Versionszusätze („- Remastered 2011“), bei „X & The Y“ auch „X“. Nur der Nachname zählt nicht.
+  - Der Host ändert Punkte in ±1-Schritten (`POST /games/:code/score`, Host-Token). Bewusst kein Spielkommando, weil diese über den WebSocket jedem offenstehen.
+- Consequences: Grenzfälle richtet der Host. Die Aufschlüsselung der Runde bleibt unverändert, nur der Punktestand ändert sich.

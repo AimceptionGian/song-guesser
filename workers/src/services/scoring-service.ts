@@ -13,20 +13,32 @@ function getTimelineBucket(year: number, sortedYears: number[]): number {
 }
 
 // ─── Fuzzy answer matching ───
-// Party-game-friendly: typos, missing accents, "&" vs "and", parentheticals
-// like "(Remastered)"/"feat. X", and partial artist credit should all count.
+// Party-game-friendly: typos, missing accents, "&" vs "and", a missing leading
+// article and version suffixes all count. Only a part of the name does not.
 
-/** Lowercase, strip diacritics/parentheticals/feat-suffixes/punctuation. */
+/** Cut version and feature notes: "- Remastered 2011", "- Radio Edit", "feat. X". */
+function stripVersionNotes(s: string): string {
+  return s
+    .replace(/\s+-\s+[^-]*\b(remaster(ed)?|version|edit|mix|remix|live|mono|stereo|feat|from|single|soundtrack)\b.*$/i, '')
+    .replace(/\s+(feat|ft)\.?\s.*$/i, '');
+}
+
+/** Lowercase, strip diacritics, punctuation and a leading article. */
 function normalizeAnswer(s: string): string {
   return s
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/\s*[([].*?[)\]]\s*/g, ' ')
-    .replace(/\s*-\s*(feat|with|ft)\.?\s.*$/i, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
+    .trim()
+    .replace(/^(the|a|an|der|die|das) (?=.)/, '');
+}
+
+/** The accepted spellings of a name: with and without its parentheticals. */
+function answerVariants(s: string): string[] {
+  const bare = s.replace(/\s*[([].*?[)\]]\s*/g, ' ');
+  return [bare, s].map((v) => normalizeAnswer(stripVersionNotes(v))).filter(Boolean);
 }
 
 function levenshtein(a: string, b: string): number {
@@ -50,30 +62,28 @@ function levenshtein(a: string, b: string): number {
 }
 
 /**
- * True when the guess is "close enough" to the target:
- * exact after normalization, a substantial substring (≥4 chars),
- * or within ~25% edit distance.
+ * True when the guess names the whole target: exact after normalization, or
+ * within ~20% edit distance (typos).
  */
 export function isCloseMatch(guess: string, target: string): boolean {
-  const g = normalizeAnswer(guess);
-  const t = normalizeAnswer(target);
-  if (!g || !t) return false;
-  if (g === t) return true;
-  if (g.length >= 4 && t.includes(g)) return true;
-  const dist = levenshtein(g, t);
-  return dist <= Math.max(1, Math.floor(Math.max(g.length, t.length) * 0.25));
+  const targets = answerVariants(target);
+  return answerVariants(guess).some((g) =>
+    targets.some((t) => {
+      const allowed = Math.max(1, Math.floor(Math.max(g.length, t.length) * 0.2));
+      return levenshtein(g, t) <= allowed;
+    })
+  );
 }
 
 /**
- * Artist match: multi-artist credits ("A, B") count when the guess
- * matches the full credit or any single listed artist.
+ * Artist match: multi-artist credits ("A, B") count when the guess matches the
+ * full credit or any single listed artist; "X & The Y" also counts as "X".
  */
 export function isArtistMatch(guess: string, correctArtist: string): boolean {
-  if (isCloseMatch(guess, correctArtist)) return true;
-  return correctArtist
+  const names = correctArtist
     .split(',')
-    .map((a) => a.trim())
-    .some((a) => a && isCloseMatch(guess, a));
+    .flatMap((a) => [a, a.split(/\s+(?:&|\+|and)\s+(?=(?:the|his|her)\s)/i)[0]]);
+  return [correctArtist, ...names].some((a) => isCloseMatch(guess, a));
 }
 
 /**
