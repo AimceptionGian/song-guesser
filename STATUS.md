@@ -1,47 +1,41 @@
 # Status
 
-_Stand: 2026-12-25 03:20_
+_Stand: 2026-12-30 02:35_
 
-Kurz: Antworten strenger, Host korrigiert Punkte; als Nächstes live testen
+Kurz: Server live per API geprüft; als Nächstes am Handy testen
 
 ## Ziel
-Mobile-Feedback umgesetzt (ADR 007), Wiederholungsschutz pro Gruppe und Gleichstand (ADR 008), Zeitraum für „Eure Top-Songs“ (ADR 009); jetzt live testen.
+Mobile-Feedback (ADR 007), Wiederholungsschutz und Gleichstand (ADR 008), Zeitraum für „Eure Top-Songs“ (ADR 009), Punktekorrektur (ADR 010) live abnehmen.
 
 ## Entschieden
-- ADR 010: Teil eines Titels zählt nicht mehr; Host korrigiert Punkte mit −/+ im Spiel (🛠) und im Finale
-- Details in `docs/DECISIONS.md`: ADR 002–007, neu ADR 008 (Wiederholungsschutz pro Spielergruppe nach Namen, nur gezogene Karten; Gleichstand = geteilter Sieg)
-- ADR 009: Host wählt den Zeitraum für alle; Jahre nur, wenn alle einen Export hochgeladen haben (Gian)
+- Details in `docs/DECISIONS.md` (ADR 002–010)
 - Keine Gewichtung nach Hördauer bei „Eure Top-Songs“ (Gian: nicht gewünscht)
-- Mehrere Spotify-Apps (ADR 006) laufen live, von Gian bestätigt
 
 ## Stand
-- Erledigt: strengere Titel-/Interpret-Erkennung und Punktekorrektur (Worker-Tests 348, Frontend 17, tsc und Build sauber, Route lokal per API geprüft)
-- Ungeprüft: Knöpfe −/+ im Browser (in dieser Session kein Browser) – als Host 🛠 im Spiel und „Punkte korrigieren“ im Finale; zweites Gerät zeigt den neuen Stand
-- Ungeprüft: Erkennung beim Spielen – nur Nachname (z. B. „Jackson“) zählt neu nicht
-- Erledigt: 3d7c115 Zeitraum für Top-Songs (Worker-Tests 344, Frontend 17, tsc sauber, lokal im Browser mit 2 Spielern geprüft; CI und beide Deploys grün); davor c441818 deployt (Worker-Tests 339); davor 34046cb (CI, Deploy Frontend, Deploy Worker grün); Worker-Tests 336, Frontend 14, tsc sauber, `npm run build` erzeugt sw.js + Manifest
-- Erledigt: 🗑 neben dem eigenen Namen entfernt den Verlauf aus Lobby und Browser-Cache (`/history/remove`), lokal im Browser geprüft
+- Live per API geprüft (2026-12-30, Wegwerf-Lobbys „QA-…“): Punkte ±, auch im Finale; Nicht-Host abgewiesen; Verlassen am/nicht am Zug; Host entfernt Spieler am Zug; keine Wiederholung über 3 Spiele (18 Songs, Timeline ohne Verlauf)
 - Live bestätigt: Mehrere Spotify-Apps, Song-Liste im Snippet-Modus auf dem Handy
-- Ungeprüft: Zeitraum live – alle laden ihren Export neu hoch, „Eure Top-Songs“ wählen, Host stellt ein Jahr ein; im Spiel kommen nur Songs aus diesem Jahr
-- Ungeprüft: Gleichstand – zwei Spieler mit gleichen Punkten: Finale zeigt „Gleichstand“ und beide Namen, beide Platz 01
-- Ungeprüft: Wiederholungsschutz – zwei Spiele hintereinander mit denselben Namen: keine Wiederholung gezogener Songs
-- Ungeprüft: Verlassen im Spiel – Spieler B tippt ✕ während A am Zug ist / während B am Zug ist; Spiel läuft weiter ohne B
-- Ungeprüft: Host-Werkzeuge – Host tippt 🛠 im HUD, ✕ bei einem Spieler; dessen Gerät zeigt „Der Host hat dich aus dem Spiel entfernt“
-- Ungeprüft: Reload/Zurück in Lobby und im Spiel → man bleibt in derselben Lobby bzw. im Spiel
-- Ungeprüft: iOS – Eingabefeld antippen zoomt nicht mehr
-- Ungeprüft: PWA – Safari „Zum Home-Bildschirm“ / Chrome „App installieren“, Start im Vollbild mit Icon; Spotify-Login aus der installierten App (iOS öffnet evtl. Safari)
+- Ungeprüft: Knöpfe −/+ – als Host 🛠 im Spiel und „Punkte korrigieren“ im Finale; zweites Gerät zeigt den neuen Stand
+- Ungeprüft: ✕ (Verlassen) und 🛠 → ✕ (Entfernen) in der Oberfläche; entferntes Gerät zeigt „Der Host hat dich aus dem Spiel entfernt“
+- Ungeprüft: Erkennung beim Spielen – nur Nachname (z. B. „Jackson“) zählt nicht
+- Ungeprüft: Gleichstand – Finale zeigt „Gleichstand“, beide Namen, beide Platz 01
+- Ungeprüft: Zeitraum – alle laden ihren Export neu hoch, „Eure Top-Songs“, Host stellt ein Jahr ein; nur Songs aus dem Jahr
+- Ungeprüft: Reload/Zurück in Lobby und Spiel → man bleibt drin
+- Ungeprüft: iOS – Eingabefeld antippen zoomt nicht
+- Ungeprüft: PWA – installieren (Safari/Chrome), Vollbild mit Icon, Spotify-Login aus der App
 - Ungeprüft (älter): „Nochmal spielen“ mit 2 Geräten, Upload live (Jahre), „Alle kennen ihn“, Fairness, „Wessen Song?“, `ReplayPlayer`
 
 ## Nächster Schritt
-1. Live-Tests oben auf https://song-guesser-cl2.pages.dev (vorher hart neu laden), Funde beheben
+1. Gian testet die offenen Punkte am Handy auf https://song-guesser-cl2.pages.dev (vorher hart neu laden); gemeldete Funde beheben
 
-Empfohlenes Modell: sonnet (Umsetzung nach klarem Vorschlag und bestehendem Muster)
+Empfohlenes Modell: sonnet (Fehlerbehebung nach bestehendem Muster)
 
 ## Ideen von Gian (2026-12-19, noch nicht umsetzen)
 - Rangliste über mehrere Spiele, evtl. Nutzerkonten, im bestehenden Cloudflare-Speicher. Kein Homeserver: Gian will keine Router-Ports öffnen. Offen: wie Spieler wiedererkannt werden (IDs sind pro Lobby neu)
 
 ## Offene Nebenbefunde (nicht umgesetzt)
+- `/games/:code/guess` mit fehlenden Feldern gibt 500 statt 400 (die App selbst sendet korrekt)
 - Upload ersetzt einen Spotify-Sync statt ihn zu ergänzen
-- Einstellungen, Start und Verlassen prüfen keine Tokens (nur Kick); Match-Befehle generell nicht authentifiziert
+- Einstellungen, Start und Verlassen prüfen keine Tokens (nur Kick und Punktekorrektur); Match-Befehle generell nicht authentifiziert
 - `/games/:code/state` gibt bei fehlendem Match 200 mit `{error}` statt 404
 - Beitreten geht auch während eines laufenden Matches
 - Last.fm-Benutzername als Verlaufsquelle ohne Nutzergrenze (vorgeschlagen)
@@ -51,3 +45,4 @@ Empfohlenes Modell: sonnet (Umsetzung nach klarem Vorschlag und bestehendem Must
 - Persönliche Exportdaten nie committen; `.claude/settings.local.json` und `.claude/launch.json` nicht committen
 - Spotify-Secrets (inkl. `SPOTIFY_CLIENT_IDS`) kommen per `wrangler secret put`, nicht aus CI
 - Icons neu erzeugen: `public/logo.svg` ändern, dann `npx pwa-assets-generator`
+- In Remote-Sessions kein Browser: Playwright-Download verschwindet nach jedem Befehl, nicht erneut versuchen
