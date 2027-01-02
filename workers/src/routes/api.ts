@@ -35,6 +35,7 @@ import { getListenerAvailability } from '../services/listener-service';
 import type { HistoryTrack } from '../adapters/history-provider';
 import type { CreateLobbyRequest, JoinLobbyRequest, LobbySettings, GameMode } from '../types';
 import type { Env } from '../env';
+import { fetchSpotifyPlaylist } from '../services/playlist-service';
 
 const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet', 'listener'];
 
@@ -45,6 +46,16 @@ api.use('*', cors());
 // ─── Health ───
 
 api.get('/health', (c) => c.json({ status: 'ok', timestamp: Date.now() }));
+
+// Temporary probe: can the deployed worker read Spotify at all? (SPEC.md)
+api.get('/debug/spotify-playlist', async (c) => {
+  try {
+    const p = await fetchSpotifyPlaylist('37i9dQZF1DX4UtSsGT1Sbe');
+    return c.json({ name: p?.name, image: p?.image, count: p?.tracks.length, first: p?.tracks[0] });
+  } catch (err) {
+    return c.json({ error: String(err) }, 502);
+  }
+});
 
 // Public config for the frontend. The Spotify client ID is not a secret
 // (it's visible in every OAuth redirect URL anyway) — only the client
