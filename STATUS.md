@@ -1,27 +1,28 @@
 # Status
 
-_Stand: 2026-12-30 02:35_
+_Stand: 2027-01-02 01:52_
 
-Kurz: Alles live getestet und in Ordnung; nächstes Feature offen
+Kurz: Playlists und gemischte Jahre geplant; als Nächstes umsetzen
 
 ## Ziel
-Mobile-Feedback (ADR 007), Wiederholungsschutz und Gleichstand (ADR 008), Zeitraum für „Eure Top-Songs“ (ADR 009), Punktekorrektur (ADR 010) live abnehmen.
+Playlists per Link als Songquelle in der Lobby und möglichst verschiedene Jahre in der Timeline, nach `SPEC.md`.
 
 ## Entschieden
-- Details in `docs/DECISIONS.md` (ADR 002–010)
+- Neues Feature: `SPEC.md` (von Gian bestätigt); Bisheriges: `docs/DECISIONS.md` (ADR 002–010)
 - Keine Gewichtung nach Hördauer bei „Eure Top-Songs“ (Gian: nicht gewünscht)
 
 ## Stand
-- Von Gian am Handy getestet (2026-12-30): alle bisher offenen Punkte in Ordnung
-- Live per API geprüft (2026-12-30, Wegwerf-Lobbys „QA-…“): Punkte ±, auch im Finale; Nicht-Host abgewiesen; Verlassen am/nicht am Zug; Host entfernt Spieler am Zug; keine Wiederholung über 3 Spiele (18 Songs, Timeline ohne Verlauf)
-- Live bestätigt: Mehrere Spotify-Apps, Song-Liste im Snippet-Modus auf dem Handy
+- Erledigt: Spec geschrieben, noch kein Code. Alles Frühere ist live getestet (2026-12-30)
+- Geprüft vom PC aus: Spotify-Einbett-Seite und Deezer-API liefern Name, Bild und Songs ohne Login
+- Ungeprüft: Spotify-Abruf vom Cloudflare-Worker aus – kleinen Abruf deployen und mit Playlist `37i9dQZF1DX4UtSsGT1Sbe` aufrufen
 
 ## Nächster Schritt
-1. Nichts offen: Gian fragen, was als Nächstes kommt (Vorschlag: Rangliste aus „Ideen“, vorher `grill`)
+1. `SPEC.md` umsetzen, zuerst den Spotify-Abruf vom deployten Worker testen (Deploy: `.github/workflows/deploy.yml`). Blockiert Spotify: stoppen und Gian fragen
 
-Empfohlenes Modell: opus (Planung eines neuen Features)
+Empfohlenes Modell: sonnet (Umsetzung nach Spec)
 
-## Ideen von Gian (2026-12-19, noch nicht umsetzen)
+## Ideen von Gian (noch nicht umsetzen)
+- Playlists dauerhaft speichern, zusammen mit der Datenbank (2027-01-02)
 - Rangliste über mehrere Spiele, evtl. Nutzerkonten, im bestehenden Cloudflare-Speicher. Kein Homeserver: Gian will keine Router-Ports öffnen. Offen: wie Spieler wiedererkannt werden (IDs sind pro Lobby neu)
 
 ## Offene Nebenbefunde (nicht umgesetzt)
