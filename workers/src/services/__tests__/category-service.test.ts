@@ -66,12 +66,13 @@ describe('category-service', () => {
   describe('getAvailableCategories', () => {
     it('should return all categories when history access is available', () => {
       const categories = getAvailableCategories(true);
-      expect(categories).toHaveLength(4);
+      expect(categories).toHaveLength(5);
       expect(categories.map((c) => c.name)).toEqual([
         'random_hits',
         'heard_by_any',
         'well_known',
         'heard_by_all',
+        'playlists',
       ]);
     });
 

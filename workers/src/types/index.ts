@@ -120,6 +120,8 @@ export interface MatchState {
   lastResult?: RoundReveal | null;
   /** cardKeys of every card dealt so far, so a deck refill never repeats one. */
   drawnKeys?: string[];
+  /** Timeline mode: release year of every card played, to avoid repeating years. */
+  drawnYears?: number[];
   /** Repeat-protection group (deck-service recentGroupKey) drawn cards are recorded for. */
   recentGroup?: string;
 }
@@ -306,6 +308,8 @@ export interface Card {
    * resolveCardYear.
    */
   yearUnknown?: boolean;
+  /** Curated classic that tops up a too small pool; drawn after the category's own songs. */
+  filler?: boolean;
   genre: string;
   emoji: string;
   /** Resolved at draw time, not at deck-build time — see preview-service. */

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { MatchRoom, SNIPPET_STAGES_SEC, SNIPPET_POINTS, LISTENER_POINTS } from './match-room';
+import { MatchRoom, SNIPPET_STAGES_SEC, SNIPPET_POINTS, LISTENER_POINTS, MAX_YEAR_PUTBACKS } from './match-room';
 import type { CommandEnvelope, MatchState } from '../types';
 import { MOCK_TRACKS } from '../db/mock-data';
 
@@ -177,6 +177,87 @@ describe('MatchRoom Durable Object', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     room = new MatchRoom(createMockCtx(), {} as any);
+  });
+
+  // ─── Timeline: different years ─────────────────────────────
+
+  describe('timeline years', () => {
+    const song = (id: string, year: number, extra: object = {}) =>
+      ({ id, title: id, artist: id, year, genre: 'R', emoji: '', gradient: '', ...extra });
+
+    /** Draw `count` cards, resolving each round so the next can be drawn. */
+    async function draw(count: number) {
+      const cards: any[] = [];
+      for (let i = 0; i < count; i++) {
+        const data = await cmd(room, 'draw_card');
+        cards.push(data.state.currentCard);
+        (room as any).state.phase = 'drawing';
+        (room as any).state.currentCard = null;
+      }
+      return cards;
+    }
+
+    /** The unknown-year cards resolve to this year. */
+    const resolveTo = (year: number) =>
+      vi.mocked(resolveCardYear).mockImplementation(async (card: any) => {
+        const { yearUnknown: _u, ...rest } = card;
+        return { ...rest, year };
+      });
+
+    afterEach(() => { vi.mocked(resolveCardYear).mockImplementation(async (card: any) => card); });
+
+    async function start(deck: object[], settings = {}) {
+      (room as any).seededDeck = deck;
+      await cmd(room, 'start_match', { ...startPayload(), settings });
+    }
+
+    it('plays no year twice while there are others', async () => {
+      await start([2000, 2001, 2002, 2003, 2003, 2003].map((y, i) => song(`s${i}`, y)));
+      const years = (await draw(4)).map((c) => c.year);
+      expect(new Set(years).size).toBe(4);
+    });
+
+    it('repeats three years evenly', async () => {
+      await start(Array.from({ length: 12 }, (_, i) => song(`s${i}`, i < 8 ? 2000 : 2001 + (i % 2))));
+      const years = (await draw(7)).map((c) => c.year);
+      const counts = [2000, 2001, 2002].map((y) => years.filter((x) => x === y).length);
+      expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+    });
+
+    it('puts back a card whose looked-up year was already played', async () => {
+      resolveTo(1990);
+      await start([song('other', 1991), song('u', 2000, { yearUnknown: true }), song('first', 1990)]);
+      const cards = await draw(2);
+      expect(cards.map((c) => c.id)).toEqual(['first', 'other']);
+      expect((room as any).state.deck).toMatchObject([{ id: 'u', year: 1990 }]);
+    });
+
+    it('plays a card after the last try, losing none', async () => {
+      resolveTo(1990);
+      const unknown = ['a', 'b', 'c', 'd', 'e'].map((id) => song(id, 2000, { yearUnknown: true }));
+      await start([...unknown, song('first', 1990)]);
+      // 'first' is known and already used up its year after this draw
+      (room as any).state.drawnYears = [1990];
+      const [card] = await draw(1);
+      expect(card.year).toBe(1990);
+      expect((room as any).state.deck).toHaveLength(5);
+      expect(vi.mocked(resolveCardYear).mock.calls.length).toBe(MAX_YEAR_PUTBACKS + 1);
+    });
+
+    it('after the last try plays the least played known year', async () => {
+      resolveTo(1990);
+      const unknown = ['a', 'b', 'c', 'd'].map((id) => song(id, 2000, { yearUnknown: true }));
+      await start([song('rare', 1991), ...unknown]);
+      (room as any).state.drawnYears = [1990, 1990, 1991];
+      const [card] = await draw(1);
+      expect(card.id).toBe('rare');
+      expect((room as any).state.deck).toHaveLength(4);
+    });
+
+    it('other modes draw from the end of the deck', async () => {
+      await start([song('a', 2001), song('b', 2000), song('c', 2000)], { gameMode: 'snippet' });
+      expect((await draw(3)).map((c) => c.id)).toEqual(['c', 'b', 'a']);
+    });
   });
 
   // ─── HTTP Routing ──────────────────────────────────────────

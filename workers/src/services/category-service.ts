@@ -8,6 +8,8 @@ export interface CategoryDefinition {
   description: string;
   emoji: string;
   requiresHistory: boolean;
+  /** Songs come from the playlists the host added to the lobby. */
+  requiresPlaylists?: boolean;
 }
 
 /** Minimum pool size for a history category to be playable. */
@@ -56,11 +58,20 @@ const AVAILABLE_CATEGORIES: CategoryDefinition[] = [
     emoji: '👥',
     requiresHistory: true,
   },
+  {
+    name: 'playlists',
+    label: 'Playlists',
+    description: 'Songs aus Spotify- oder Deezer-Playlists, die der Host hinzufügt',
+    emoji: '🎧',
+    requiresHistory: false,
+    requiresPlaylists: true,
+  },
 ];
 
 export function getAvailableCategories(hasHistoryAccess: boolean): CategoryDefinition[] {
   if (hasHistoryAccess) return AVAILABLE_CATEGORIES;
-  return AVAILABLE_CATEGORIES.filter((c) => !c.requiresHistory);
+  // Without any song source of their own: neither histories nor playlists
+  return AVAILABLE_CATEGORIES.filter((c) => !c.requiresHistory && !c.requiresPlaylists);
 }
 
 export function getCategoryDefinition(name: string): CategoryDefinition | undefined {
@@ -201,6 +212,13 @@ export interface CategoryAvailability {
   eligible: boolean;
   totalSongs: number;
   reason?: string;
+  /** How many different release years the pool has; only set when all are known. */
+  distinctYears?: number;
+}
+
+function distinctYears(pool: HistoryTrack[]): { distinctYears?: number } {
+  if (pool.length === 0 || pool.some((t) => t.year === undefined)) return {};
+  return { distinctYears: new Set(pool.map((t) => t.year)).size };
 }
 
 /**
@@ -210,12 +228,24 @@ export interface CategoryAvailability {
 export function getCategoryAvailability(
   histories: Record<string, HistoryTrack[]>,
   allPlayerIds: string[],
-  topPeriod?: string
+  topPeriod?: string,
+  /** Number of different songs in the lobby's playlists. */
+  playlistSongs = 0
 ): Record<string, CategoryAvailability> {
   const result: Record<string, CategoryAvailability> = {};
   const syncedCount = allPlayerIds.filter((pid) => histories[pid]?.length).length;
 
   for (const def of AVAILABLE_CATEGORIES) {
+    if (def.requiresPlaylists) {
+      result[def.name] = playlistSongs >= MIN_CATEGORY_POOL
+        ? { eligible: true, totalSongs: playlistSongs }
+        : {
+            eligible: false,
+            totalSongs: playlistSongs,
+            reason: `Zu wenige Songs: ${playlistSongs} von mind. ${MIN_CATEGORY_POOL}`,
+          };
+      continue;
+    }
     if (!def.requiresHistory) {
       result[def.name] = { eligible: true, totalSongs: 0 };
       continue;
@@ -231,7 +261,14 @@ export function getCategoryAvailability(
     const pool = buildCategoryPool(def.name, histories, allPlayerIds, topPeriod);
     const min = minPoolFor(def.name);
     result[def.name] = pool.length >= min
-      ? { eligible: true, totalSongs: pool.length }
+      ? {
+          eligible: true,
+          totalSongs: pool.length,
+          // "Alle kennen ihn" refills from everyone's songs, so their years count too
+          ...distinctYears(def.name === 'heard_by_all'
+            ? buildCategoryPool('heard_by_any', histories, allPlayerIds, topPeriod)
+            : pool),
+        }
       : {
           eligible: false,
           totalSongs: pool.length,

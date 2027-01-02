@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Lobby } from '../types';
 import type { HistoryTrack } from '../adapters/history-provider';
+import type { StoredPlaylist } from '../services/playlist-service';
+import { MAX_PLAYLISTS } from '../services/playlist-service';
 import type { Env } from '../env';
 
 // ─── Recently played songs (cross-match repeat protection) ───
@@ -82,6 +84,7 @@ export class LobbyRegistry extends DurableObject {
         for (const key of histories.keys()) {
           await this.storage.delete(key);
         }
+        await this.storage.delete(`playlists:${id}`);
         return Response.json({ ok: true });
       }
       // Player listening histories, stored per lobby so the history-based
@@ -110,6 +113,29 @@ export class LobbyRegistry extends DurableObject {
           histories[key.slice(prefix.length)] = tracks;
         }
         return Response.json({ histories });
+      }
+      // The lobby's playlists (song source of the "Playlists" category).
+      // Changed here, in one request, so two quick adds can't lose one.
+      case '/getPlaylists': {
+        const { lobbyId } = (await request.json()) as { lobbyId: string };
+        const playlists = (await this.storage.get<StoredPlaylist[]>(`playlists:${lobbyId}`)) ?? [];
+        return Response.json({ playlists });
+      }
+      case '/addPlaylist': {
+        const { lobbyId, playlist } = (await request.json()) as { lobbyId: string; playlist: StoredPlaylist };
+        const playlists = (await this.storage.get<StoredPlaylist[]>(`playlists:${lobbyId}`)) ?? [];
+        if (playlists.some((p) => p.source === playlist.source && p.id === playlist.id)) {
+          return Response.json({ result: 'duplicate' });
+        }
+        if (playlists.length >= MAX_PLAYLISTS) return Response.json({ result: 'full' });
+        await this.storage.put(`playlists:${lobbyId}`, [...playlists, playlist]);
+        return Response.json({ result: 'ok' });
+      }
+      case '/removePlaylist': {
+        const { lobbyId, source, id } = (await request.json()) as { lobbyId: string; source: string; id: string };
+        const playlists = (await this.storage.get<StoredPlaylist[]>(`playlists:${lobbyId}`)) ?? [];
+        await this.storage.put(`playlists:${lobbyId}`, playlists.filter((p) => p.source !== source || p.id !== id));
+        return Response.json({ ok: true });
       }
       // Songs recently handed out in a deck, so the next deck can prefer
       // ones the group hasn't heard yet. Keys are normalised artist|title

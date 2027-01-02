@@ -5,6 +5,7 @@
 
 import type { Lobby } from '../../types';
 import type { HistoryTrack } from '../../adapters/history-provider';
+import type { StoredPlaylist, PlaylistRef } from '../../services/playlist-service';
 import type { LobbyRepository } from './repository';
 import type { Env } from '../../env';
 
@@ -44,6 +45,27 @@ export class DurableObjectHistoryStore {
       this.env, '/getHistories', { lobbyId }
     );
     return histories;
+  }
+}
+
+/** The lobby's playlists, stored like the histories. */
+export class DurableObjectPlaylistStore {
+  constructor(private env: Env) {}
+
+  async getPlaylists(lobbyId: string): Promise<StoredPlaylist[]> {
+    const { playlists } = await registryCall<{ playlists: StoredPlaylist[] }>(this.env, '/getPlaylists', { lobbyId });
+    return playlists ?? [];
+  }
+
+  async addPlaylist(lobbyId: string, playlist: StoredPlaylist): Promise<'ok' | 'duplicate' | 'full'> {
+    const { result } = await registryCall<{ result: 'ok' | 'duplicate' | 'full' }>(
+      this.env, '/addPlaylist', { lobbyId, playlist }
+    );
+    return result;
+  }
+
+  async removePlaylist(lobbyId: string, ref: PlaylistRef): Promise<void> {
+    await registryCall(this.env, '/removePlaylist', { lobbyId, source: ref.source, id: ref.id });
   }
 }
 

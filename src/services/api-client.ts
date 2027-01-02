@@ -76,6 +76,47 @@ export interface CategoryAvailability {
   eligible: boolean;
   totalSongs: number;
   reason?: string;
+  /** Different release years in the pool; only set when all are known. */
+  distinctYears?: number;
+}
+
+/** A playlist in the lobby; the songs themselves stay on the server. */
+export interface PlaylistSummary {
+  source: 'spotify' | 'deezer';
+  id: string;
+  name: string;
+  image: string | null;
+  songCount: number;
+}
+
+// Playlists this browser used as host, newest first, to add again with a tap
+const PLAYLISTS_KEY = 'sg-playlists';
+const MAX_RECENT_PLAYLISTS = 8;
+
+export type RecentPlaylist = Pick<PlaylistSummary, 'source' | 'id' | 'name'>;
+
+export function getRecentPlaylists(): RecentPlaylist[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) ?? '[]');
+    return Array.isArray(stored) ? (stored as RecentPlaylist[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberPlaylists(playlists: RecentPlaylist[]): void {
+  if (playlists.length === 0) return;
+  const used = playlists.map(({ source, id, name }) => ({ source, id, name }));
+  const older = getRecentPlaylists().filter((p) => !used.some((u) => u.source === p.source && u.id === p.id));
+  try {
+    localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...used, ...older].slice(0, MAX_RECENT_PLAYLISTS)));
+  } catch { /* storage unavailable */ }
+}
+
+export function playlistUrl({ source, id }: Pick<PlaylistSummary, 'source' | 'id'>): string {
+  return source === 'spotify'
+    ? `https://open.spotify.com/playlist/${id}`
+    : `https://www.deezer.com/playlist/${id}`;
 }
 
 /** Mirrors the backend's HistoryTrack shape (cached client-side). */
@@ -188,6 +229,7 @@ export function getHistoryCache(): HistoryTrackDto[] | null {
 }
 
 export interface LobbyData {
+  playlists?: PlaylistSummary[];
   id: string;
   code: string;
   hostId: string;
@@ -296,6 +338,15 @@ export const api = {
       method: 'POST',
       body: { playerId },
     });
+  },
+
+  /** Host adds a public Spotify or Deezer playlist */
+  addPlaylist(code: string, req: { hostId: string; token: string; url: string }): Promise<{ success: boolean }> {
+    return apiFetch(`/lobbies/${code}/playlists`, { method: 'POST', body: req });
+  },
+
+  removePlaylist(code: string, req: { hostId: string; token: string; source: string; id: string }): Promise<{ success: boolean }> {
+    return apiFetch(`/lobbies/${code}/playlists/remove`, { method: 'POST', body: req });
   },
 
   /** Host removes a player from the lobby (between matches) */

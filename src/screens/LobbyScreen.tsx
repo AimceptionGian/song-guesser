@@ -14,7 +14,8 @@ import {
   getLobbyPrefs,
   saveLobbyPrefs,
 } from '../services/api-client';
-import type { CategoryInfo, CategoryAvailability, LobbyPrefs, GameMode } from '../services/api-client';
+import type { CategoryInfo, CategoryAvailability, LobbyPrefs, GameMode, PlaylistSummary } from '../services/api-client';
+import PlaylistPicker from '../components/PlaylistPicker';
 import {
   beginSpotifyAuth,
   exchangeCodeForToken,
@@ -125,6 +126,9 @@ export default function LobbyScreen() {
   const [topPeriods, setTopPeriods] = useState<string[]>([]);
   const [topPeriod, setTopPeriod] = useState('recent');
   const [playersWithHistory, setPlayersWithHistory] = useState<string[]>([]);
+  const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
+  // The running poll, so a change can show without waiting for the next tick
+  const syncLobbyRef = useRef<() => Promise<void>>(async () => {});
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('idle');
   // The auto-imported cache predates the richer history sync
   const [historyOutdated, setHistoryOutdated] = useState(false);
@@ -181,6 +185,9 @@ export default function LobbyScreen() {
         setTopPeriods(lobby.topPeriods ?? []);
         setTopPeriod(lobby.topPeriod ?? 'recent');
         setPlayersWithHistory(lobby.playersWithHistory ?? []);
+        // Same list, same array: the picker only reacts to real changes
+        const next = lobby.playlists ?? [];
+        setPlaylists((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
         // If host started the game, auto-navigate
         if (lobby.state === 'starting' || lobby.state === 'in_game') {
           if (pollingRef.current) clearInterval(pollingRef.current);
@@ -192,6 +199,7 @@ export default function LobbyScreen() {
     };
     // Sofort einmal laden — sonst sind die Regler in den ersten 2 Sekunden
     // stumm (lobbySettings ist bis zum ersten Poll-Tick null).
+    syncLobbyRef.current = syncLobby;
     void syncLobby();
     pollingRef.current = setInterval(syncLobby, 2000);
   }, [navigate, resetToForm]);
@@ -625,6 +633,12 @@ export default function LobbyScreen() {
 
   const isTimeline = (lobbySettings?.gameMode ?? 'timeline') === 'timeline';
 
+  const usesPlaylists = selectedCategory === 'playlists' && lobbySettings?.gameMode !== 'listener';
+  const tooFewSongs = usesPlaylists && categoryAvailability.playlists?.eligible === false;
+  const distinctYears = categoryAvailability[selectedCategory]?.distinctYears;
+  const fewYears = isTimeline && distinctYears !== undefined
+    && distinctYears < (lobbySettings?.totalRounds ?? 5) * lobbyPlayers.length;
+
   // ─── Lobby Waiting Room ───
   // Mobil: eine gestapelte Flex-Spalte (unverändert). Ab Desktop-Breite
   // wird daraus ein zweispaltiges Dashboard — die .lobby-cols/.lobby-col-
@@ -905,7 +919,8 @@ export default function LobbyScreen() {
               const avail = categoryAvailability[cat.name];
               const eligible = avail?.eligible ?? !cat.requiresHistory;
               const selected = selectedCategory === cat.name;
-              const clickable = isHost && eligible;
+              // Playlists are picked first and filled afterwards
+              const clickable = isHost && (eligible || cat.name === 'playlists');
               const accent = CATEGORY_ACCENTS[idx % CATEGORY_ACCENTS.length];
               return (
                 <button
@@ -953,7 +968,7 @@ export default function LobbyScreen() {
                       ⚠ {avail.reason}
                     </div>
                   )}
-                  {eligible && cat.requiresHistory && avail && (
+                  {eligible && avail && avail.totalSongs > 0 && (
                     <div style={{
                       fontFamily: 'var(--font-mono)', color: 'var(--green)',
                       fontSize: '0.62rem', marginTop: 5,
@@ -965,6 +980,21 @@ export default function LobbyScreen() {
               );
             })}
           </div>
+          {usesPlaylists && (
+            <PlaylistPicker
+              code={lobbyCode}
+              hostId={playerId}
+              token={lobbyToken}
+              isHost={isHost}
+              playlists={playlists}
+              onChanged={() => syncLobbyRef.current()}
+            />
+          )}
+          {fewYears && lobbySettings?.gameMode !== 'listener' && (
+            <div style={{ color: 'var(--gold)', fontSize: '0.72rem', marginTop: 8 }}>
+              ⚠ Wenig verschiedene Jahre: nur {distinctYears} im Vorrat, einige werden sich wiederholen.
+            </div>
+          )}
           {selectedCategory === 'well_known' && lobbySettings?.gameMode !== 'listener' && (
             <div className="panel-inset" style={{ marginTop: 10, padding: '10px 12px', fontSize: '0.74rem', lineHeight: 1.5, color: 'var(--muted)' }}>
               {isHost && topPeriods.length > 0 ? (
@@ -1113,9 +1143,14 @@ export default function LobbyScreen() {
         <div className="fade-up lobby-section lobby-actions" style={{ animationDelay: '0.25s' }}>
           {isHost ? (
             <>
-              <button onClick={handleStartGame} disabled={loading} className="btn-primary">
+              <button onClick={handleStartGame} disabled={loading || tooFewSongs} className="btn-primary">
                 {loading ? (<><span className="spinner" /> Wird gestartet…</>) : '▶ Spiel starten'}
               </button>
+              {tooFewSongs && (
+                <div style={{ color: 'var(--gold)', fontSize: '0.76rem', marginTop: 8, textAlign: 'center' }}>
+                  ⚠ {categoryAvailability.playlists?.reason}
+                </div>
+              )}
               <button
                 onClick={handleLeaveLobby}
                 className="btn-ghost danger"

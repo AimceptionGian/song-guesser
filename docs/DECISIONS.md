@@ -69,3 +69,11 @@
   - Die Antwort muss den ganzen Namen treffen (rund 20 % Tippfehler). Toleriert: führender Artikel, Klammern, Versionszusätze („- Remastered 2011“), bei „X & The Y“ auch „X“. Nur der Nachname zählt nicht.
   - Der Host ändert Punkte in ±1-Schritten (`POST /games/:code/score`, Host-Token). Bewusst kein Spielkommando, weil diese über den WebSocket jedem offenstehen.
 - Consequences: Grenzfälle richtet der Host. Die Aufschlüsselung der Runde bleibt unverändert, nur der Punktestand ändert sich.
+
+## ADR 011 – Playlists als Songquelle, gemischte Jahre in der Timeline (2027-01-02)
+- Context: Gewünschte Songs liessen sich nicht wählen; in der Timeline kamen oft Karten mit demselben Jahr.
+- Decision (Details in `SPEC.md`):
+  - Der Host fügt Spotify-/Deezer-Playlist-Links in die Lobby ein (höchstens 5). Gelesen wird ohne Login über die Spotify-Einbett-Seite (höchstens 100 Songs) und die Deezer-API (500 Tracks).
+  - Der Worker baut die Abruf-Adresse selbst aus der ID, eine eingegebene URL wird nie abgerufen. Folge: Kurzlinks (`link.deezer.com`, `spotify.link`) werden abgewiesen.
+  - Jahresvielfalt nur im Timeline-Modus: seltenstes Jahr zuerst, höchstens 3 Mal zurücklegen.
+- Consequences: Ändert Spotify die Einbett-Seite, fällt Spotify als Quelle aus. Playlists verschwinden mit der Lobby, der Browser merkt sich nur die Links.

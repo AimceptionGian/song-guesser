@@ -24,6 +24,9 @@ const FALLBACK_GUESS_YEAR = 1992; // matches the frontend's initial slider posit
 const MAX_DRAW_ATTEMPTS = 6;
 // Cards added when the deck runs dry mid-match (see refillDeck).
 const REFILL_SIZE = 20;
+// Timeline: how often one draw puts a card back because its looked-up year
+// has already been played. Each try is one Spotify search.
+export const MAX_YEAR_PUTBACKS = 3;
 
 // Buzzer mode
 const BUZZ_ROUND_MS = 45_000;      // how long a song stays open for buzzing (preview is 30s)
@@ -382,6 +385,7 @@ export class MatchRoom extends DurableObject {
       listener: null,
       voting: null,
       drawnKeys: [],
+      drawnYears: [],
       recentGroup: typeof command.payload.recentGroup === 'string' ? command.payload.recentGroup : undefined,
     };
     this.persistState();
@@ -434,12 +438,35 @@ export class MatchRoom extends DurableObject {
     //   is fine; put it back and let the player retry. Never end the match.
     let card: Card | null = null;
     let lookupUnavailable = false;
+    let yearPutbacks = 0;
     for (let attempt = 0; attempt < MAX_DRAW_ATTEMPTS; attempt++) {
       // Listener mode needs songs from the players' histories: a curated
       // refill would have no listeners, so there the match ends instead.
       if (this.state.deck.length === 0 && this.gameMode() !== 'listener') this.refillDeck();
-      const candidate = this.state.deck.pop();
+      let candidate = this.takeCandidate();
       if (!candidate) break;
+
+      // Timeline: a missing year is looked up first, so a card repeating a
+      // year goes back without costing a preview lookup
+      if (candidate.yearUnknown && this.gameMode() === 'timeline') {
+        const resolved = await this.withYear(candidate);
+        if (!resolved) {
+          this.markDrawn(candidate);
+          continue;
+        }
+        candidate = resolved;
+        if (yearPutbacks < MAX_YEAR_PUTBACKS && this.timesPlayed(resolved.year) > 0) {
+          yearPutbacks++;
+          attempt--; // putting back is not a failed attempt
+          this.state.deck.unshift(resolved);
+          continue;
+        }
+        // Out of tries: of all cards with a known year, play the least played
+        if (this.timesPlayed(resolved.year) > 0) {
+          this.state.deck.push(resolved);
+          candidate = this.takeCandidate(true)!;
+        }
+      }
 
       try {
         card = await resolvePlayableCard(candidate);
@@ -481,6 +508,33 @@ export class MatchRoom extends DurableObject {
       newVersion: this.version,
       stateDelta: { phase: this.state.phase, currentCard: card },
     };
+  }
+
+  private timesPlayed(year: number): number {
+    return (this.state?.drawnYears ?? []).filter((y) => y === year).length;
+  }
+
+  /**
+   * Take the next card off the deck (its end). In the timeline the card whose
+   * year has been played least goes first, an unknown year counting as new;
+   * filler songs only once the category's own are used up. `knownYearOnly`
+   * leaves out cards whose year still has to be looked up.
+   */
+  private takeCandidate(knownYearOnly = false): Card | undefined {
+    const deck = this.state?.deck;
+    if (!deck || this.gameMode() !== 'timeline') return deck?.pop();
+    let best = -1;
+    let bestScore = Infinity;
+    for (let i = deck.length - 1; i >= 0 && bestScore > 0; i--) {
+      const card = deck[i];
+      if (knownYearOnly && card.yearUnknown) continue;
+      const score = (card.filler ? 1000 : 0) + (card.yearUnknown ? 0 : this.timesPlayed(card.year));
+      if (score < bestScore) {
+        best = i;
+        bestScore = score;
+      }
+    }
+    return best < 0 ? undefined : deck.splice(best, 1)[0];
   }
 
   /**
@@ -535,6 +589,9 @@ export class MatchRoom extends DurableObject {
     if (!this.state) return;
     const now = Date.now();
     this.state.currentCard = card;
+    if (this.gameMode() === 'timeline' && !card.yearUnknown) {
+      this.state.drawnYears = [...(this.state.drawnYears ?? []), card.year];
+    }
     this.state.lastResult = null;
     this.state.turnDeadline = null;
     this.state.buzzer = null;

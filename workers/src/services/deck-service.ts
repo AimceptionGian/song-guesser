@@ -1,11 +1,12 @@
 import { catalogService } from './catalog-service';
 import { enrichTrackYears } from './spotify-year-service';
-import { buildCategoryPool, buildSharedPools, getCategoryDefinition, minPoolFor, DEFAULT_CATEGORY } from './category-service';
+import { buildCategoryPool, buildSharedPools, getCategoryDefinition, minPoolFor, DEFAULT_CATEGORY, MIN_CATEGORY_POOL } from './category-service';
 import { songKey } from './song-key';
 import { buildListenerPool, balanceByTopListener, MIN_LISTENER_POOL } from './listener-service';
 import type { ListenerSong } from './listener-service';
 import type { HistoryTrack } from '../adapters/history-provider';
-import { DurableObjectHistoryStore, DurableObjectRecentPickStore } from '../db/repositories/durable-object-repository';
+import { playlistLists, playlistPool } from './playlist-service';
+import { DurableObjectHistoryStore, DurableObjectPlaylistStore, DurableObjectRecentPickStore } from '../db/repositories/durable-object-repository';
 import { DECADE_HITS, DECADES } from '../db/decade-hits';
 import type { DecadeHit } from '../db/decade-hits';
 import type { CatalogTrack } from '../adapters/catalog-provider';
@@ -211,7 +212,8 @@ export function mergeDeduped(preferred: Card[], other: Card[]): Card[] {
 export async function buildRandomHitsDeck(
   env: Env,
   deckSize = DEFAULT_DECK_SIZE,
-  recency: Recency = NO_RECENCY
+  recency: Recency = NO_RECENCY,
+  years?: YearCounts
 ): Promise<Card[] | undefined> {
   const recent = await fetchRecentChartCards(env, Math.min(RECENT_CHART_COUNT, deckSize), recency);
   // Curated cards are free to build, so over-provision and let them fill
@@ -227,9 +229,55 @@ export async function buildRandomHitsDeck(
   const isCurated = (c: Card) => c.id.startsWith('decade-');
   const ordered = [...merged.filter((c) => !isCurated(c)), ...merged.filter(isCurated)];
 
-  const combined = spreadArtists(shuffle(ordered.slice(0, deckSize)));
+  const combined = spreadArtists(shuffle(pickByYear(ordered, cardYear, deckSize, years)));
   return combined.length > 0 ? combined : undefined;
 }
+
+/** How often each release year is already in the deck; undefined = years don't matter. */
+export type YearCounts = Map<number, number>;
+
+/**
+ * Index of the first item whose year is used least. An unknown year counts
+ * as new: it is only looked up when the card is drawn.
+ */
+function leastUsedYear<T>(items: T[], yearOf: (item: T) => number | undefined, years?: YearCounts): number {
+  if (!years) return 0;
+  let best = 0;
+  let bestCount = Infinity;
+  for (let i = 0; i < items.length && bestCount > 0; i++) {
+    const year = yearOf(items[i]);
+    const count = year === undefined ? 0 : years.get(year) ?? 0;
+    if (count < bestCount) {
+      best = i;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function countYear(year: number | undefined, years?: YearCounts): void {
+  if (years && year !== undefined) years.set(year, (years.get(year) ?? 0) + 1);
+}
+
+/** Take `count` items in their order, but new release years before repeated ones. */
+export function pickByYear<T>(
+  items: T[],
+  yearOf: (item: T) => number | undefined,
+  count: number,
+  years?: YearCounts
+): T[] {
+  if (!years) return items.slice(0, count);
+  const rest = [...items];
+  const picked: T[] = [];
+  while (picked.length < count && rest.length > 0) {
+    const [item] = rest.splice(leastUsedYear(rest, yearOf, years), 1);
+    countYear(yearOf(item), years);
+    picked.push(item);
+  }
+  return picked;
+}
+
+const cardYear = (c: Card) => (c.yearUnknown ? undefined : c.year);
 
 /**
  * Pick `count` songs from a history pool with every player getting an equal
@@ -244,7 +292,8 @@ export function pickBalancedByPlayer(
   histories: Record<string, HistoryTrack[]>,
   playerIds: string[],
   rank: (tracks: HistoryTrack[]) => HistoryTrack[],
-  count: number
+  count: number,
+  years?: YearCounts
 ): HistoryTrack[] {
   const byKey = new Map(pool.map((t) => [songKey(t.artist, t.title), t]));
   const queues = playerIds.map((pid) => {
@@ -259,21 +308,19 @@ export function pickBalancedByPlayer(
 
   const taken = new Set<string>();
   const picked: HistoryTrack[] = [];
-  const next = queues.map(() => 0);
   while (picked.length < count) {
     let dealt = false;
     // Shuffled per pass, so no player is always the one cut off by `count`
     for (const q of shuffle(queues.map((_, i) => i))) {
       if (picked.length >= count) break;
-      while (next[q] < queues[q].length) {
-        const t = queues[q][next[q]++];
-        const key = songKey(t.artist, t.title);
-        if (taken.has(key)) continue;
-        taken.add(key);
-        picked.push(t);
-        dealt = true;
-        break;
-      }
+      // Songs another queue already dealt are gone for this one too
+      queues[q] = queues[q].filter((t) => !taken.has(songKey(t.artist, t.title)));
+      if (queues[q].length === 0) continue;
+      const [t] = queues[q].splice(leastUsedYear(queues[q], (x) => x.year, years), 1);
+      taken.add(songKey(t.artist, t.title));
+      countYear(t.year, years);
+      picked.push(t);
+      dealt = true;
     }
     if (!dealt) break; // every player's part is used up
   }
@@ -292,7 +339,8 @@ export async function buildHistoryDeck(
   lobby: Lobby,
   category: string,
   deckSize = DEFAULT_DECK_SIZE,
-  recency: Recency = NO_RECENCY
+  recency: Recency = NO_RECENCY,
+  years?: YearCounts
 ): Promise<Card[] | undefined> {
   const histories = await new DurableObjectHistoryStore(env).getHistories(lobby.id);
   const playerIds = lobby.players.map((p) => p.id);
@@ -309,7 +357,7 @@ export async function buildHistoryDeck(
   const rank = (tracks: HistoryTrack[]) =>
     orderByFreshness(tracks, (t) => trackKey(t.artist, t.title), recency);
   if (category !== 'heard_by_all') {
-    const picked = pickBalancedByPlayer(pool, histories, playerIds, rank, deckSize);
+    const picked = pickBalancedByPlayer(pool, histories, playerIds, rank, deckSize, years);
     return spreadArtists(shuffle(picked.map(cardFromHistoryTrack)));
   }
 
@@ -328,15 +376,39 @@ export async function buildHistoryDeck(
   const remaining = () => deckSize - taken.size;
   const untaken = (tracks: HistoryTrack[]) => tracks.filter((t) => !taken.has(songKey(t.artist, t.title)));
 
-  take(rank(songs).slice(0, deckSize));
+  take(pickByYear(rank(songs), (t) => t.year, deckSize, years));
   if (remaining() > 0) {
-    take(pickBalancedByPlayer(untaken(artistSongs), histories, playerIds, rank, remaining()));
+    take(pickBalancedByPlayer(untaken(artistSongs), histories, playerIds, rank, remaining(), years));
   }
   if (remaining() > 0) {
     const anyone = untaken(buildCategoryPool('heard_by_any', histories, playerIds));
-    take(pickBalancedByPlayer(anyone, histories, playerIds, rank, remaining()));
+    take(pickBalancedByPlayer(anyone, histories, playerIds, rank, remaining(), years));
   }
   return tiers.flatMap((tier) => spreadArtists(shuffle(tier.map(cardFromHistoryTrack))));
+}
+
+/**
+ * Deck from the lobby's playlists, every playlist dealt the same share.
+ * Returns undefined when they hold too few songs.
+ */
+export async function buildPlaylistDeck(
+  env: Env,
+  lobby: Lobby,
+  deckSize = DEFAULT_DECK_SIZE,
+  recency: Recency = NO_RECENCY,
+  years?: YearCounts
+): Promise<Card[] | undefined> {
+  const playlists = await new DurableObjectPlaylistStore(env).getPlaylists(lobby.id);
+  const pool = playlistPool(playlists);
+  if (pool.length < MIN_CATEGORY_POOL) {
+    console.warn(`[buildPlaylistDeck] pool too small (${pool.length}/${MIN_CATEGORY_POOL})`);
+    return undefined;
+  }
+  const lists = playlistLists(playlists);
+  const rank = (tracks: HistoryTrack[]) =>
+    orderByFreshness(tracks, (t) => trackKey(t.artist, t.title), recency);
+  const picked = pickBalancedByPlayer(pool, lists, Object.keys(lists), rank, deckSize, years);
+  return spreadArtists(shuffle(picked.map(cardFromHistoryTrack)));
 }
 
 /**
@@ -433,6 +505,10 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
     console.warn('[buildDeck] recent-picks lookup failed, building without repeat protection:', err);
   }
 
+  // The timeline needs different years to be worth sorting
+  const years: YearCounts | undefined =
+    (lobby.settings.gameMode ?? 'timeline') === 'timeline' ? new Map() : undefined;
+
   let deck: Card[] | undefined;
   if (lobby.settings.gameMode === 'listener') {
     // The mode is its own song source; the category doesn't apply. No
@@ -446,9 +522,16 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
     return deck;
   }
 
-  if (def?.requiresHistory) {
+  if (def?.requiresPlaylists) {
     try {
-      deck = await buildHistoryDeck(env, lobby, category, size, recency);
+      deck = await buildPlaylistDeck(env, lobby, size, recency, years);
+    } catch (err) {
+      console.warn('[buildDeck] playlist deck failed:', err);
+    }
+    if (!deck) console.warn('[buildDeck] falling back to random-hits deck for playlists');
+  } else if (def?.requiresHistory) {
+    try {
+      deck = await buildHistoryDeck(env, lobby, category, size, recency, years);
     } catch (err) {
       console.warn(`[buildDeck] history deck failed for "${category}":`, err);
     }
@@ -460,13 +543,13 @@ export async function buildDeck(env: Env, lobby: Lobby): Promise<Card[] | undefi
     // and end the match early. Top it up with curated classics, placed at
     // the front so they are only drawn once the category's songs are used.
     const have = new Set(deck.map(dedupeKey));
-    const filler = buildCuratedDecadeCards(size, recency)
-      .filter((c) => !have.has(dedupeKey(c)))
-      .slice(0, size - deck.length);
+    const unused = buildCuratedDecadeCards(size, recency).filter((c) => !have.has(dedupeKey(c)));
+    const filler = pickByYear(unused, cardYear, size - deck.length, years)
+      .map((c) => ({ ...c, filler: true }));
     deck = [...spreadArtists(shuffle(filler)), ...deck];
   }
 
-  deck ??= await buildRandomHitsDeck(env, size, recency);
+  deck ??= await buildRandomHitsDeck(env, size, recency, years);
 
   return deck;
 }

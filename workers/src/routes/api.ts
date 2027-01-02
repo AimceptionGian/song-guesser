@@ -24,7 +24,7 @@ import {
   resolveTopPeriod,
   DEFAULT_TOP_PERIOD,
 } from '../services/category-service';
-import { DurableObjectHistoryStore } from '../db/repositories/durable-object-repository';
+import { DurableObjectHistoryStore, DurableObjectPlaylistStore } from '../db/repositories/durable-object-repository';
 import { SpotifyHistoryProvider, MAX_IMPORTED_TRACKS } from '../adapters/spotify-history-provider';
 import { catalogService } from '../services/catalog-service';
 import { createSession, extractTokenFromRequest, validateSession } from '../services/auth-service';
@@ -35,7 +35,14 @@ import { getListenerAvailability } from '../services/listener-service';
 import type { HistoryTrack } from '../adapters/history-provider';
 import type { CreateLobbyRequest, JoinLobbyRequest, LobbySettings, GameMode } from '../types';
 import type { Env } from '../env';
-import { fetchSpotifyPlaylist } from '../services/playlist-service';
+import {
+  parsePlaylistLink,
+  fetchPlaylist,
+  summarizePlaylists,
+  playlistPool,
+  MAX_PLAYLISTS,
+} from '../services/playlist-service';
+import type { StoredPlaylist, FetchedPlaylist } from '../services/playlist-service';
 
 const GAME_MODES: GameMode[] = ['timeline', 'buzzer', 'snippet', 'listener'];
 
@@ -46,16 +53,6 @@ api.use('*', cors());
 // ─── Health ───
 
 api.get('/health', (c) => c.json({ status: 'ok', timestamp: Date.now() }));
-
-// Temporary probe: can the deployed worker read Spotify at all? (SPEC.md)
-api.get('/debug/spotify-playlist', async (c) => {
-  try {
-    const p = await fetchSpotifyPlaylist('37i9dQZF1DX4UtSsGT1Sbe');
-    return c.json({ name: p?.name, image: p?.image, count: p?.tracks.length, first: p?.tracks[0] });
-  } catch (err) {
-    return c.json({ error: String(err) }, 502);
-  }
-});
 
 // Public config for the frontend. The Spotify client ID is not a secret
 // (it's visible in every OAuth redirect URL anyway) — only the client
@@ -97,20 +94,81 @@ api.get('/lobbies/:code', async (c) => {
   let topPeriods: string[] = [];
   let topPeriod = DEFAULT_TOP_PERIOD;
   let modeAvailability: Partial<Record<GameMode, ReturnType<typeof getListenerAvailability>>> = {};
+  let playlists: StoredPlaylist[] = [];
+  try {
+    playlists = await new DurableObjectPlaylistStore(c.env).getPlaylists(lobby.id);
+  } catch (err) {
+    console.warn('[lobbies] playlist lookup failed:', err);
+  }
+  const playlistSongs = playlistPool(playlists).length;
   try {
     const histories = await new DurableObjectHistoryStore(c.env).getHistories(lobby.id);
     playersWithHistory = playerIds.filter((pid) => histories[pid]?.length);
-    categoryAvailability = getCategoryAvailability(histories, playerIds, lobby.settings.topPeriod);
+    categoryAvailability = getCategoryAvailability(histories, playerIds, lobby.settings.topPeriod, playlistSongs);
     topPeriods = getTopPeriods(histories, playerIds);
     topPeriod = resolveTopPeriod(histories, playerIds, lobby.settings.topPeriod);
     modeAvailability = { listener: getListenerAvailability(histories, playerIds) };
   } catch (err) {
     console.warn('[lobbies] history enrichment failed:', err);
-    categoryAvailability = getCategoryAvailability({}, playerIds);
+    categoryAvailability = getCategoryAvailability({}, playerIds, undefined, playlistSongs);
     modeAvailability = { listener: getListenerAvailability({}, playerIds) };
   }
 
-  return c.json({ ...publicLobby(lobby), playersWithHistory, categoryAvailability, modeAvailability, topPeriods, topPeriod });
+  return c.json({ ...publicLobby(lobby), playersWithHistory, categoryAvailability, modeAvailability, topPeriods, topPeriod, playlists: summarizePlaylists(playlists) });
+});
+
+/** Host adds a public Spotify or Deezer playlist as song source. */
+api.post('/lobbies/:code/playlists', async (c) => {
+  const { hostId, token, url } = await c.req.json<{ hostId?: string; token?: string; url?: string }>()
+    .catch(() => ({} as Record<string, undefined>));
+  const lobby = await getLobbyByCode(c.req.param('code'));
+  if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
+  if (!hostId || !isHost(lobby, hostId, token ?? '')) {
+    return c.json({ error: 'Nur der Host kann Playlists ändern.' }, 403);
+  }
+  const ref = typeof url === 'string' ? parsePlaylistLink(url) : null;
+  if (!ref) {
+    return c.json({ error: 'Das ist kein Playlist-Link. Erwartet: open.spotify.com/playlist/… oder deezer.com/playlist/…' }, 400);
+  }
+
+  const store = new DurableObjectPlaylistStore(c.env);
+  const duplicate = 'Diese Playlist ist schon dabei.';
+  const full = `Mehr als ${MAX_PLAYLISTS} Playlists gehen nicht.`;
+  const current = await store.getPlaylists(lobby.id);
+  if (current.some((p) => p.source === ref.source && p.id === ref.id)) return c.json({ error: duplicate }, 409);
+  if (current.length >= MAX_PLAYLISTS) return c.json({ error: full }, 409);
+
+  const source = ref.source === 'spotify' ? 'Spotify' : 'Deezer';
+  let playlist: FetchedPlaylist | null;
+  try {
+    playlist = await fetchPlaylist(ref);
+  } catch (err) {
+    console.warn(`[playlists] reading ${ref.source} ${ref.id} failed:`, err);
+    return c.json({ error: `${source} lässt sich gerade nicht lesen. Versuch es später nochmal.` }, 502);
+  }
+  if (!playlist || playlist.tracks.length === 0) {
+    return c.json({ error: 'Playlist nicht gefunden, privat oder leer.' }, 404);
+  }
+
+  const result = await store.addPlaylist(lobby.id, { ...ref, ...playlist });
+  if (result !== 'ok') return c.json({ error: result === 'duplicate' ? duplicate : full }, 409);
+  return c.json({ success: true });
+});
+
+api.post('/lobbies/:code/playlists/remove', async (c) => {
+  const { hostId, token, source, id } = await c.req
+    .json<{ hostId?: string; token?: string; source?: string; id?: string }>()
+    .catch(() => ({} as Record<string, undefined>));
+  const lobby = await getLobbyByCode(c.req.param('code'));
+  if (!lobby) return c.json({ error: 'Lobby not found' }, 404);
+  if (!hostId || !isHost(lobby, hostId, token ?? '')) {
+    return c.json({ error: 'Nur der Host kann Playlists ändern.' }, 403);
+  }
+  if ((source !== 'spotify' && source !== 'deezer') || !id) {
+    return c.json({ error: 'source and id are required' }, 400);
+  }
+  await new DurableObjectPlaylistStore(c.env).removePlaylist(lobby.id, { source, id });
+  return c.json({ success: true });
 });
 
 /**
@@ -322,6 +380,12 @@ api.post('/lobbies/:code/start', async (c) => {
   if (lobby.settings.gameMode === 'listener') {
     const histories = await new DurableObjectHistoryStore(c.env).getHistories(lobby.id);
     const availability = getListenerAvailability(histories, lobby.players.map((p) => p.id));
+    if (!availability.eligible) return c.json({ error: availability.reason }, 400);
+  }
+
+  if (lobby.settings.gameMode !== 'listener' && lobby.category === 'playlists') {
+    const playlists = await new DurableObjectPlaylistStore(c.env).getPlaylists(lobby.id);
+    const availability = getCategoryAvailability({}, [], undefined, playlistPool(playlists).length).playlists;
     if (!availability.eligible) return c.json({ error: availability.reason }, 400);
   }
 
