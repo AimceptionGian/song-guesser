@@ -1,17 +1,19 @@
 # Status
 
-_Stand: 2027-01-02 02:27_
+_Stand: 2027-01-02 02:50_
 
-Kurz: Vier Designvarianten zum Vergleich fertig; als Nächstes wählt Gian eine
+Kurz: Designs beurteilt; als Nächstes die Karte zum Einsortieren ins Spiel
 
 ## Ziel
-Neues Design für die App finden: Gian vergleicht Prototypen, erst nach seiner Wahl wird umgebaut. Playlist-Feature (`SPEC.md`) ist live, der Handy-Test steht aus.
+Design der App in Einzelteilen verbessern, kein Gesamtdesign übernehmen. Playlist-Feature (`SPEC.md`) ist live, der Handy-Test steht aus.
 
 ## Entschieden
 - `SPEC.md` umgesetzt, Begründungen in `docs/DECISIONS.md` (ADR 011; Früheres ADR 002–010)
 - Kurzlinks (`link.deezer.com`, `spotify.link`) werden abgewiesen: eingegebene URLs werden nie abgerufen
 - Keine Gewichtung nach Hördauer bei „Eure Top-Songs“ (Gian: nicht gewünscht)
-- Designvarianten: Prototypen getrennt von der App, fremde Design-Skills nur gelesen, nicht installiert. Empfehlung an Gian: B Plattenregal
+- Gians Urteil zu den Varianten (2027-01-02): **Sicher übernehmen** nur aus C das Ziehen der verdeckten Karte zwischen die liegenden Karten samt Animation und Jahreswahl (wie Hitster; erklärt die Timeline, die Testspieler nicht verstanden haben). Kartenlook, Jassteppich und Schiefertafel nicht übernehmen. An B gefällt die herausschauende Platte. A unpraktisch und nicht hübsch. C und D gut umgesetzt, aber ohne Bezug zu Musik
+- Kritik für weitere Entwürfe: Thema muss Musik sein, nicht nur fürs Handy gestalten, Layouts müssen sich wirklich unterscheiden
+- Fremde Design-Skills nur gelesen, nicht installiert
 
 ## Stand
 - Erledigt: Feature gebaut, Spec-Review (3 Funde behoben), Worker 363 und Frontend 17 Tests grün, Build grün
@@ -21,7 +23,8 @@ Neues Design für die App finden: Gian vergleicht Prototypen, erst nach seiner W
 - Ungeprüft: Prototypen auf echtem Handy; Desktopbreite nur in einzelnen Bildschirmen angesehen (Handygrösse im Browser: Durchklicken, Ziehen, Pfeiltasten ok)
 
 ## Nächster Schritt
-1. Gians Wahl abwarten: A, B, C, D, Mischung oder keine. Danach Umbau planen (Skill `grill`, neue Spec), Vorlage ist die gewählte Datei in `docs/design-varianten/`
+1. Nach Gians Ja: Karten-Einsortieren in `src/components/Timeline.tsx` einbauen, im heutigen Stil, auch für Zuschauer live. Vorlage `docs/design-varianten/c-jassabend.html` (`#lay`) und `proto.js`. Ursache der Verwirrung heute: keine eigene Karte sichtbar, die liegenden Karten sind zentriert und passen nicht zur Jahresskala darunter
+   Weitere Vorschläge (noch nicht entschieden): Desktop-Layout zweispaltig (heute 720px, eine Spalte), Punkte nur einmal zeigen (heute Chips und Scoreboard), Karte bei der Auflösung umdrehen und an den richtigen Platz gleiten lassen, drehende Platte beim Abspielen, Emoji-Icons ersetzen
 2. Rückmeldung zum Handy-Test der Playlists erfragen und Gefundenes beheben
 
 Empfohlenes Modell: opus (Design-Umbau planen)
