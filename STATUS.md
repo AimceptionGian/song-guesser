@@ -2,7 +2,7 @@
 
 _Stand: 2027-01-02 02:50_
 
-Kurz: Designs beurteilt; als Nächstes die Karte zum Einsortieren ins Spiel
+Kurz: Prototyp Karte einsortieren fertig; als Nächstes Gians Urteil, dann Einbau
 
 ## Ziel
 Design der App in Einzelteilen verbessern, kein Gesamtdesign übernehmen. Playlist-Feature (`SPEC.md`) ist live, der Handy-Test steht aus.
@@ -20,10 +20,11 @@ Design der App in Einzelteilen verbessern, kein Gesamtdesign übernehmen. Playli
 - Live geprüft am Worker: Spotify- und Deezer-Link hinzufügen/entfernen, Fehlermeldungen, Host-Token, Start, erste Karte mit Preview
 - Ungeprüft: Frontend am Handy – Lobby: Kachel „Playlists“, Links einfügen, Karten bei Host und Mitspieler, Entfernen, „Zuletzt benutzt“ nach Neuladen, Timeline spielen
 - Designvarianten als klickbare Prototypen mit Beispieldaten: `docs/design-varianten/index.html` (A Bühne, B Plattenregal, C Jassabend, D Netzplan). Nichts davon ist in der App; ansehen mit `npm run dev`, dann `/docs/design-varianten/index.html`
+- Prototyp «Karte einsortieren» im heutigen Stil: `docs/design-varianten/karte-einsortieren.html` (0/2/4/9 liegende Karten, Spieler- und Zuschauersicht, Auflösung mit Umdrehen als Vorschlag). Im Browser bei 390×844 und 1366×800 geprüft. Gian wollte ihn vor dem Einbau sehen
 - Ungeprüft: Prototypen auf echtem Handy; Desktopbreite nur in einzelnen Bildschirmen angesehen (Handygrösse im Browser: Durchklicken, Ziehen, Pfeiltasten ok)
 
 ## Nächster Schritt
-1. Nach Gians Ja: Karten-Einsortieren in `src/components/Timeline.tsx` einbauen, im heutigen Stil, auch für Zuschauer live. Vorlage `docs/design-varianten/c-jassabend.html` (`#lay`) und `proto.js`. Ursache der Verwirrung heute: keine eigene Karte sichtbar, die liegenden Karten sind zentriert und passen nicht zur Jahresskala darunter
+1. Nach Gians Ja: Karten-Einsortieren in `src/components/Timeline.tsx` einbauen, im heutigen Stil, auch für Zuschauer live. Vorlage `docs/design-varianten/karte-einsortieren.html` (`layout()`). Ursache der Verwirrung heute: keine eigene Karte sichtbar, die liegenden Karten sind zentriert und passen nicht zur Jahresskala darunter
    Weitere Vorschläge (noch nicht entschieden): Desktop-Layout zweispaltig (heute 720px, eine Spalte), Punkte nur einmal zeigen (heute Chips und Scoreboard), Karte bei der Auflösung umdrehen und an den richtigen Platz gleiten lassen, drehende Platte beim Abspielen, Emoji-Icons ersetzen
 2. Rückmeldung zum Handy-Test der Playlists erfragen und Gefundenes beheben
 
