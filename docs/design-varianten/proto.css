@@ -1,0 +1,19 @@
+/* Nur Mechanik, kein Aussehen: jede Variante bringt ihr eigenes Design mit. */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+input{font-size:max(16px,1em);min-width:0;border-radius:0}
+svg{display:block}
+[data-screen]{display:none}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.zone{touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;position:relative}
+.zone.drag{cursor:grabbing}
+.opts{display:flex;flex-wrap:wrap}
+.opts label{position:relative;cursor:pointer;display:block}
+.opts input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
+.opts span{display:block}
+.tn{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}

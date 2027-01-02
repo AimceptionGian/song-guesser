@@ -16,9 +16,11 @@ Playlists per Link als Songquelle in der Lobby und möglichst verschiedene Jahre
 - Erledigt: Feature gebaut, Spec-Review (3 Funde behoben), Worker 363 und Frontend 17 Tests grün, Build grün
 - Live geprüft am Worker: Spotify- und Deezer-Link hinzufügen/entfernen, Fehlermeldungen, Host-Token, Start, erste Karte mit Preview
 - Ungeprüft: Frontend am Handy – Lobby: Kachel „Playlists“, Links einfügen, Karten bei Host und Mitspieler, Entfernen, „Zuletzt benutzt“ nach Neuladen, Timeline spielen
+- Designvarianten als klickbare Prototypen mit Beispieldaten: `docs/design-varianten/index.html` (A Bühne, B Plattenregal, C Jassabend, D Netzplan). Nichts davon ist in der App; ansehen mit `npm run dev`, dann `/docs/design-varianten/index.html`
 
 ## Nächster Schritt
 1. Rückmeldung von Gian zum Handy-Test abwarten bzw. erfragen und Gefundenes beheben
+2. Gian wählt eine Designvariante (oder behält das heutige Design); erst danach die App umbauen
 
 Empfohlenes Modell: sonnet (kleine Korrekturen)
 

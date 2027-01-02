@@ -1,0 +1,94 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Variante C: Jassabend</title>
+<link href="https://fonts.googleapis.com/css2?family=Grenze:wght@400;500;600;700&family=Grenze+Gotisch:wght@600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="proto.css">
+<style>
+:root{--mat:#1c6b4a;--mat2:#155a3d;--edge:#b3202c;--card:#fdfdf9;--ink:#1d2420;--mut:#566059;--slate:#2c3236;--frame:#b5793f;--rose:#c9202e;--gold:#e0a100;--grn:#2c7a3d;--acorn:#8a5a24;--chalk:#f2f5f3}
+body{background:var(--mat);color:#fff;font:400 19px/1.35 Grenze,serif}
+::selection{background:var(--gold);color:var(--ink)}
+:focus-visible{outline:3px solid #ffd766;outline-offset:3px}
+.wrap{max-width:460px;margin:auto;padding:16px 16px 32px}
+.goth{font-family:"Grenze Gotisch",serif;font-weight:700;line-height:.95}
+h2{font-weight:600;font-size:1.5rem;margin:28px 0 10px}
+.card{background:var(--card);color:var(--ink);border-radius:11px;box-shadow:0 2px 5px rgba(6,40,24,.4)}
+.btn{display:block;width:100%;padding:13px;border-radius:9px;background:var(--edge);color:#fff;font-weight:600;font-size:1.3rem;transition:background .15s}.btn:hover{background:#c92a37}.btn:active{background:#8f1721}
+label.f{display:block;font-weight:500}.in{display:block;width:100%;margin-top:4px;padding:10px 12px;background:#fff;color:var(--ink);border:2px solid #8a948d;border-radius:8px;font-size:1.15rem;caret-color:var(--edge)}.in:focus{outline:0;border-color:var(--edge)}
+.tabs{display:flex;gap:6px;margin:0 0 14px}.tabs button{flex:1;min-height:44px;border-radius:8px;font-weight:600;font-size:1.15rem;color:var(--mut)}.tabs [aria-pressed=true]{background:#e6ebe2;color:var(--ink)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.link{min-height:44px;text-decoration:underline;text-underline-offset:4px}
+/* Karten */
+.pc{position:relative;width:var(--cw,84px);aspect-ratio:57/88;border-radius:9px;background:var(--card);color:var(--ink);box-shadow:0 2px 5px rgba(6,40,24,.45);flex:none}
+.pc .y{position:absolute;left:7px;top:4px;font-weight:700;font-size:1.25rem;line-height:1}.pc .y+.y{left:auto;top:auto;right:7px;bottom:4px;transform:rotate(180deg)}
+.pc .m{position:absolute;inset:26px 6px;display:grid;place-content:center;justify-items:center;text-align:center;font-size:.86rem;line-height:1.05;font-weight:500;gap:4px}
+.back{background:var(--edge);border:5px solid var(--card)}.back::before{content:"";position:absolute;inset:3px;border-radius:3px;background:radial-gradient(circle at 50% 50%,#f6d9a0 0 1.6px,transparent 2px) 0 0/10px 10px,radial-gradient(circle,#f6d9a0 0 1.6px,transparent 2px) 5px 5px/10px 10px}
+.fan{display:flex;justify-content:center;height:215px;align-items:flex-end;padding-bottom:22px}.fan .pc{--cw:104px;margin:0 -17px;transform-origin:50% 130%;transform:rotate(var(--r))}
+[data-screen=start]{min-height:100dvh;align-content:center;overflow:hidden;grid-template-columns:100%}[data-screen=start]>.wrap{width:100%}
+@media(max-width:899px) and (min-height:760px){[data-screen=game]{min-height:100dvh}[data-screen=game]>.wrap{min-height:100dvh;display:flex;flex-direction:column}[data-screen=game] .cols{flex:1;display:flex;flex-direction:column;justify-content:space-evenly}}
+/* Schiefertafel */
+.slate{background:var(--slate);border:9px solid var(--frame);border-radius:7px;color:var(--chalk);box-shadow:0 3px 8px rgba(6,40,24,.45)}
+.slate .ln{display:flex;align-items:center;gap:10px;padding:5px 12px;border-bottom:1.5px solid rgba(242,245,243,.28)}.slate .ln:last-child{border:0}.slate .ln.on{background:rgba(242,245,243,.1)}
+.slate svg.tally{height:24px;margin-left:auto}.slate b{min-width:26px;text-align:right;font-weight:600}
+/* Lobby */
+.seats{position:relative;height:330px;margin:12px 0 0}.seat{position:absolute;text-align:center;font-weight:600;font-size:1.25rem}
+.seat .sym{width:56px;height:56px;margin:0 auto 3px;background:var(--card);border-radius:50%;display:grid;place-items:center}
+.seats .mid{position:absolute;inset:82px 74px;background:var(--mat2);border:5px solid var(--edge);border-radius:8px;display:grid;place-content:center;text-align:center}
+.opts.hand{gap:8px}.hand label{flex:1 1 20%;min-width:0}.hand span{height:142px;background:var(--card);color:var(--ink);border-radius:9px;padding:9px 7px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 2px 5px rgba(6,40,24,.4);transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.hand b{font-weight:700;font-size:1.06rem;line-height:1.05}.hand small{font-size:.9rem;line-height:1.1;color:var(--mut)}
+.hand input:checked+span{transform:translateY(-10px);box-shadow:0 0 0 4px #ffd766,0 12px 14px rgba(6,40,24,.4)}
+.list label{width:100%}.list span,.seg span{padding:9px 2px;min-height:44px;display:flex;align-items:center;gap:11px}.list label+label{border-top:1px solid #d6dcd3}
+.list span::before{content:"";width:22px;height:22px;border:2px solid #77827a;border-radius:4px;flex:none}.list input:checked+span::before{background:linear-gradient(45deg,transparent 44%,var(--edge) 45% 55%,transparent 56%),linear-gradient(-45deg,transparent 44%,var(--edge) 45% 55%,transparent 56%);border-color:var(--ink)}
+.list b,.seg b{font-weight:500}.seg{background:#e6ebe2;border-radius:8px;padding:3px}.seg label{flex:1}.seg span{justify-content:center;border-radius:6px;padding:0 4px}.seg input:checked+span{background:#fff;box-shadow:0 1px 3px rgba(6,40,24,.3)}.seg input:checked+span b{font-weight:700}
+.opts input:focus-visible+span{outline:3px solid #ffd766}
+.stepper{display:flex;align-items:center;gap:12px;font-weight:700;font-size:1.5rem}.stepper button{width:44px;height:44px;border-radius:8px;background:#e6ebe2}
+/* Spiel */
+#lay{height:190px;margin:6px 0 0;position:relative}#lay .pc{position:absolute;top:34px;left:0;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+#lay #q{z-index:5;top:12px;box-shadow:0 12px 18px rgba(6,40,24,.5)}
+#rule{height:auto;margin-bottom:12px}.playbtn{width:60px;height:60px;border-radius:50%;background:var(--card);color:var(--edge);display:grid;place-items:center;flex:none}
+.bar{flex:1;height:8px;border-radius:4px;background:var(--mat2)}.bar i{display:block;height:100%;border-radius:4px;background:#ffd766;width:calc(var(--p)*100%)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.checks{list-style:none}.checks li{display:flex;gap:10px;align-items:center;padding:6px 0;font-weight:500}.ok svg{color:#8be0a4}.no svg{color:#ff9f97}
+@media(min-width:900px){.wrap.wide{max-width:1040px;padding-top:28px}.cols{display:grid;grid-template-columns:1.1fr 1fr;gap:48px;align-items:center}.cols.top{align-items:start}}
+</style></head><body>
+<main data-screen="start" data-display="grid"><div class="wrap wide"><div class="cols"><div><div class="fan" id="fan" aria-hidden="true"></div><h1 class="goth" style="font-size:clamp(3.6rem,17vw,6rem);text-align:center">Beat Timeline</h1><p style="text-align:center;margin:10px auto 22px;max-width:330px;font-size:1.25rem">Song hören, erkennen und die Karte am richtigen Ort auslegen.</p></div>
+<div class="card" style="padding:12px 14px 16px"><div class="tabs"><button data-join="0" aria-pressed="true">Neues Spiel</button><button data-join="1" aria-pressed="false">Mitspielen</button></div>
+<label class="f">Dein Name<input class="in" value="Gian"></label><label class="f" id="codebox" hidden style="margin-top:10px">Code vom Host<input class="in" maxlength="4" placeholder="KXTR"></label><button class="btn" id="enter" data-go="lobby" style="margin-top:14px">Spiel erstellen</button></div></div></div></main>
+
+<main data-screen="lobby"><div class="wrap wide"><div class="cols top"><div><div class="row"><span style="font-size:1.35rem;font-weight:600">Vier am Tisch</span><button class="link" data-go="start">Verlassen</button></div>
+<div class="seats" id="seats"></div></div><div>
+<h2>Was spielen wir?</h2><div data-opts="mode" class="hand" style="padding-top:10px"></div>
+<div class="card" style="padding:14px 16px 18px;margin-top:22px"><h2 style="margin:0 0 4px">Songs aus</h2><div data-opts="category" class="list"></div>
+<h2 style="margin:18px 0 8px">Regeln</h2><div class="row"><span>Karten pro Spieler</span><div class="stepper tn"><button data-step="-1" aria-label="Weniger">−</button><span data-rounds>5</span><button data-step="1" aria-label="Mehr">+</button></div></div>
+<p style="margin:12px 0 5px">Antworten</p><div data-opts="guess" class="seg"></div><p style="margin:12px 0 5px">Antwortzeit</p><div data-opts="time" class="seg"></div></div>
+<button class="btn" data-go="game" style="margin-top:18px">Karten geben</button></div></div></div></main>
+
+<main data-screen="game"><div class="wrap wide"><div class="row" style="font-size:1.2rem;min-height:40px"><span style="font-weight:600">Du bist dran</span><span>Karte 3 von 5</span><span class="tn" style="font-weight:600"><span data-left>42</span> s</span></div>
+<div class="cols"><div><div class="zone" id="zone"><div id="lay"></div><svg id="rule" viewBox="0 0 358 74" width="100%"></svg></div></div>
+<div><div class="row"><button class="playbtn" data-play="28"></button><div class="bar"><i></i></div><span class="tn" data-pos></span></div>
+<div class="two"><label class="f">Interpret<input class="in" id="artist" autocomplete="off"></label><label class="f">Songtitel<input class="in" id="title" autocomplete="off"></label></div>
+<button class="btn" data-go="result">Bei <span data-year class="tn"></span> auslegen</button><div class="slate" id="tafel" style="margin-top:18px"></div></div></div></div></main>
+
+<main data-screen="result"><div class="wrap wide"><div class="cols"><div style="display:grid;justify-items:center;padding:14px 0 22px"><div class="pc" style="--cw:216px;border-radius:16px;transform:rotate(-2deg)"><span class="y" style="font-size:2.2rem;left:14px;top:10px">1991</span><span class="y" style="font-size:2.2rem;right:14px;bottom:10px">1991</span><div class="m" style="inset:54px 16px;gap:12px" id="big"></div></div></div>
+<div><div class="slate" style="padding:14px 16px"><div class="row"><span style="font-size:2rem;font-weight:600"><span data-points></span> <span data-points-word></span></span><svg class="tally" id="pt" viewBox="0 0 70 34" style="height:46px"></svg></div><ul class="checks" data-checks style="margin-top:8px"></ul></div>
+<button class="btn" data-go="game" style="margin-top:18px">Nächste Karte</button></div></div></div></main>
+<script src="proto.js"></script><script>
+/* Die vier Deutschschweizer Farben als Spielerzeichen: Rosen, Schilten, Eicheln, Schellen */
+const SYM=[
+ '<g fill="#c9202e">'+[0,72,144,216,288].map(a=>`<circle cx="20" cy="10" r="7.4" transform="rotate(${a} 20 20)"/>`).join('')+'</g><circle cx="20" cy="20" r="6" fill="#e0a100"/>',
+ '<path d="M6 6h28v14c0 9-7 13-14 16C13 33 6 29 6 20z" fill="#2c7a3d"/><path d="M6 6h14v30C13 33 6 29 6 20z" fill="#e0a100"/>',
+ '<path d="M10 17h20c0 10-5 17-10 20-5-3-10-10-10-20z" fill="#e0a100"/><path d="M7 17c0-7 6-10 13-10s13 3 13 10z" fill="#2c7a3d"/><path d="M20 8V2" stroke="#8a5a24" stroke-width="3.4"/>',
+ '<circle cx="20" cy="22" r="14" fill="#e0a100"/><path d="M15 8a5 5 0 0110 0" fill="none" stroke="#8a5a24" stroke-width="3"/><path d="M7 22h26" stroke="#8a5a24" stroke-width="2.4"/><circle cx="20" cy="28" r="2.6" fill="#1d2420"/><path d="M20 28v7" stroke="#1d2420" stroke-width="2"/>'];
+const sym=(i,s=30)=>`<svg viewBox="0 0 40 40" width="${s}" height="${s}" aria-hidden="true">${SYM[i]}</svg>`;
+const sOf=y=>Math.floor(y/10)%4;
+const pc=(p,x='')=>`<div class="pc" ${x}><span class="y tn">${p.year}</span><span class="y tn">${p.year}</span><div class="m">${sym(sOf(p.year),26)}<span>${p.artist}</span></div></div>`;
+/* Kreidestriche: je fünf ein Bündel */
+const tally=n=>{let d='';for(let i=0;i<n;i++){const g=Math.floor(i/5),k=i%5,x=5+g*44;d+=k<4?`M${x+k*8} ${5+k%2}L${x+k*8-1.5} 29`:`M${x-5} 25L${x+30} 9`}return `<path d="${d}" stroke="#f2f5f3" stroke-width="2.6" stroke-linecap="round" fill="none"/>`};
+$('#fan').innerHTML=[1969,1982,1991,2004].map((y,i)=>`<div class="pc" style="--r:${-15+i*10}deg"><span class="y tn" style="font-size:1.6rem">${y}</span><span class="y tn" style="font-size:1.6rem">${y}</span><div class="m">${sym(i,54)}</div></div>`).join('');
+$('#seats').innerHTML=`<div class="mid"><span class="goth" style="font-size:3.5rem">KXTR</span><span style="margin-top:6px">Code zum Mitspielen</span></div>`+[['Gian, Host','left:0;right:0;bottom:-4px'],['Lena','left:0;top:120px'],['Marco','left:0;right:0;top:-10px'],['Sina','right:0;top:120px']].map(([n,s],i)=>`<div class="seat" style="${s}"><div class="sym">${sym(i,34)}</div>${n}</div>`).join('');
+$('#tafel').innerHTML=PLAYERS.map((p,i)=>`<div class="ln ${p.me?'on':''}">${sym(i,24)}<span>${p.name}</span><svg class="tally" viewBox="0 0 ${Math.ceil(p.score/5)*44} 34" aria-hidden="true">${tally(p.score)}</svg><b class="tn">${p.score}</b></div>`).join('');
+$('#lay').innerHTML=PLACED.map(p=>pc(p)).join('')+'<div class="pc back" id="q"></div>';
+const rx=y=>18+frac(y)*322;
+{let s='<path d="M4 34h350" stroke="#f2f5f3" stroke-width="2"/>';for(let y=1960;y<=2026;y++){const b=y%10==0;s+=`<path d="M${rx(y)} 34v${b?13:y%5?5:9}" stroke="#f2f5f3" stroke-width="${b?2:1.2}"/>`;if(b)s+=`<text x="${rx(y)}" y="66" text-anchor="middle" font-size="16" fill="#fff" font-family="Grenze">${y}</text>`}
+ s+='<g id="ptr"><path d="M-25 2h50v22h-18l-7 10-7-10h-18z" fill="#ffd766"/><text data-year y="19" text-anchor="middle" font-size="19" font-weight="700" fill="#1d2420" font-family="Grenze"></text></g>';$('#rule').innerHTML=s}
+onYear=y=>{const W=$('#lay').clientWidth||358,cw=84,n=PLACED.length,k=PLACED.filter(p=>p.year<y).length,st=(W-cw)/n;
+ $$('#lay .pc:not(#q)').forEach((e,i)=>e.style.transform=`translateX(${(i<k?i:i+1)*st}px)`);$('#q').style.transform=`translateX(${k*st}px) rotate(3deg)`;$('#ptr').setAttribute('transform',`translate(${rx(y)} 0)`)};
+addEventListener('resize',()=>onYear(state.year));
+onResult=(g,n)=>{$('#pt').innerHTML=tally(n);$('#big').innerHTML=sym(0,84)+'<span style="font-size:1.75rem;font-weight:700">Smells Like Teen Spirit</span><span style="font-size:1.3rem">Nirvana</span>'};
+yearZone($('#zone'),18/358);boot();
+</script></body></html>

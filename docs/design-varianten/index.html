@@ -1,0 +1,17 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beat Timeline: Designvarianten</title>
+<style>
+*{box-sizing:border-box;margin:0}body{font:16px/1.45 system-ui,sans-serif;background:#e4e6e8;color:#1b1f23}
+header{position:sticky;top:0;z-index:2;background:#e4e6e8;padding:16px 20px 12px;display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
+h1{font-size:1.15rem}.sw{display:flex;border:1px solid #6d757d;border-radius:6px;overflow:hidden}.sw button{font:inherit;border:0;background:#fff;color:inherit;padding:10px 13px;cursor:pointer}.sw button+button{border-left:1px solid #6d757d}.sw [aria-pressed=true]{background:#1b1f23;color:#fff}
+.g{--s:.8;display:flex;gap:24px;padding:8px 20px 32px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:20px}
+section{flex:none;width:calc(390px*var(--s));scroll-snap-align:start}h2{font-size:1.05rem}p{font-size:.94rem;min-height:4.4em;margin:2px 0 8px}
+.f{width:calc(390px*var(--s));height:calc(844px*var(--s));overflow:hidden;border-radius:10px;background:#fff}iframe{width:390px;height:844px;border:0;transform:scale(var(--s));transform-origin:0 0}
+a{color:#0a4f96;display:inline-block;padding:10px 0}:focus-visible{outline:3px solid #0a4f96;outline-offset:2px}
+@media(min-width:1180px){.g{--s:.68;justify-content:center}}@media(min-width:1480px){.g{--s:.82}}
+</style></head><body><header><h1>Vier Designvarianten</h1><div class="sw" role="group" aria-label="Bildschirm">
+<button data-s="start" aria-pressed="true">Start</button><button data-s="lobby" aria-pressed="false">Lobby</button><button data-s="game" aria-pressed="false">Spiel</button><button data-s="result" aria-pressed="false">Auflösung</button></div></header>
+<div class="g" id="g"></div><script>
+const V=[['a-buehne','A Bühne','Dunkle Isometrie mit Würfelfiguren. Deine Figur trägt die Platte zum Jahr.'],['b-plattenregal','B Plattenregal','Songs sind Plattenrücken. Du schiebst deine Platte an ihren Platz.'],['c-jassabend','C Jassabend','Jassteppich, Karten und Kreidestriche auf der Schiefertafel.'],['d-netzplan','D Netzplan','Jeder Spieler ist eine Linie, jeder Song ein Halt. Alle Timelines auf einen Blick.']];
+g.innerHTML=V.map(([f,n,t])=>`<section><h2>${n}</h2><p>${t}</p><div class="f"><iframe src="${f}.html#start" title="${n}"></iframe></div><a href="${f}.html" target="_blank">${n} gross öffnen</a></section>`).join('');
+const b=[...document.querySelectorAll('[data-s]')];b.forEach(x=>x.onclick=()=>{b.forEach(y=>y.setAttribute('aria-pressed',y===x));document.querySelectorAll('iframe').forEach((f,i)=>f.src=V[i][0]+'.html#'+x.dataset.s)});
+</script></body></html>

@@ -1,0 +1,122 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Variante A: Bühne</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="proto.css">
+<style>
+:root{--g0:#0f2a33;--g1:#16363f;--g2:#1f4650;--g3:#2b5a65;--ln:#a9cdd0;--ink:#e9f5f3;--mut:#a3c3c6;--amber:#ffbe55;--ok:#7fe0b0;--no:#ff8b7b}
+body{background:var(--g0);color:var(--ink);font:400 16px/1.45 Rubik,sans-serif}
+::selection{background:var(--amber);color:var(--g0)}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.wrap{max-width:460px;margin:auto;padding:16px 18px 36px}
+h1{font-weight:600;font-size:2.9rem;line-height:1;letter-spacing:-.025em}
+h2{font-weight:600;font-size:1.15rem;margin:30px 0 10px}
+p{color:var(--mut)}
+.btn{display:block;width:100%;padding:16px;border-radius:6px;background:var(--ink);color:var(--g0);font-weight:600;transition:background .15s}
+.btn:hover{background:#fff}.btn:active{background:var(--ln)}
+.quiet{color:var(--mut);padding:12px;min-height:44px}.quiet:hover{color:var(--ink)}
+label.f{display:block;font-size:.9rem;color:var(--mut)}
+.in{display:block;width:100%;margin-top:6px;padding:13px 14px;background:var(--g1);border:1.5px solid #5f8990;border-radius:6px;color:var(--ink);caret-color:var(--amber)}
+.in::placeholder{color:#8fb0b4}.in:focus{outline:0;border-color:var(--ink)}
+.tabs{display:flex;gap:22px;margin:0 0 16px}
+.tabs button{padding:10px 0;color:var(--mut);font-weight:500;display:flex;align-items:center;gap:9px}
+.tabs button::before,.opts span::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--g3);border:1.5px solid #6d979d}
+.tabs [aria-pressed=true]{color:var(--ink)}
+.tabs [aria-pressed=true]::before,.opts input:checked+span::before{background:var(--amber);border-color:#ffe2ae;box-shadow:0 2px 6px rgba(255,190,85,.45)}
+.opts{border-top:1.5px solid var(--g3)}
+.opts label{width:100%;border-bottom:1.5px solid var(--g3)}
+.opts span{display:flex;align-items:center;gap:12px;padding:13px 2px;color:var(--mut)}
+.opts b{font-weight:500}.opts small{margin-left:auto;font-size:.86rem;text-align:right}
+.opts input:checked+span{color:var(--ink)}
+.opts input:focus-visible+span{outline:2px solid var(--amber)}
+.opts.in-row{border:0;gap:0 20px}.opts.in-row label{width:auto;border:0}.opts.in-row span{gap:8px;padding:11px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.stepper{display:flex;align-items:center;gap:14px;font-weight:600;font-size:1.3rem}
+.stepper button{width:44px;height:44px;border:1.5px solid #5f8990;border-radius:6px}
+.stepper button:hover{border-color:var(--ink)}
+.code{font-weight:600;font-size:3.1rem;letter-spacing:.06em;line-height:1}
+[data-screen=start]{min-height:100dvh;align-content:center}[data-screen=start]>.wrap{width:100%}
+@media(max-width:899px) and (min-height:760px){[data-screen=game]{min-height:100dvh}[data-screen=game]>.wrap{min-height:100dvh;display:flex;flex-direction:column}[data-screen=game] .cols{flex:1;display:flex;flex-direction:column;justify-content:space-evenly}}
+svg text{font-family:Rubik,sans-serif;fill:var(--ink)}
+.scene{width:100%;height:auto;overflow:visible}
+.hud{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.lamps{display:flex;gap:7px}.lamps i{width:10px;height:10px;border-radius:50%;background:var(--g3);border:1.5px solid #6d979d}.lamps i.on{background:var(--amber);border-color:#ffe2ae}
+#me{transition:transform .18s cubic-bezier(.2,.8,.2,1)}.drag #me{transition:none}
+.playing .disc{animation:bob .6s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-4px)}}
+.audio{display:flex;align-items:center;gap:14px;margin:6px 0 16px}
+.audio button{width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--g0);display:grid;place-items:center;flex:none}
+.sec{flex:1;display:flex;justify-content:space-between}.sec i{width:5px;height:16px;border-radius:2px;background:var(--g3)}.sec i.on{background:var(--amber)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.checks{list-style:none;border-top:1.5px solid var(--g3);margin:18px 0 22px}.checks li{display:flex;gap:12px;align-items:center;padding:12px 2px;border-bottom:1.5px solid var(--g3)}.ok svg{color:var(--ok)}.no svg{color:var(--no)}.no{color:var(--mut)}
+@media(min-width:900px){.wrap.wide{max-width:1120px;padding-top:32px}.cols{display:grid;grid-template-columns:1.35fr 1fr;gap:56px;align-items:center}.cols.top{align-items:start}h1{font-size:4rem}}
+</style></head><body>
+<main data-screen="start" data-display="grid"><div class="wrap wide"><div class="cols">
+  <svg class="scene" id="s-start" viewBox="0 0 400 270" role="img" aria-label="Vier Würfelfiguren auf einer Bühne mit Plattenspieler"></svg>
+  <div><h1>Beat Timeline</h1><p style="margin:12px 0 22px">Song hören, Interpret und Titel nennen, im richtigen Jahr abstellen.</p>
+  <div class="tabs"><button data-join="0" aria-pressed="true">Neues Spiel</button><button data-join="1" aria-pressed="false">Mitspielen</button></div>
+  <label class="f">Dein Name<input class="in" value="Gian"></label>
+  <label class="f" id="codebox" hidden style="margin-top:12px">Code vom Host<input class="in" maxlength="4" placeholder="KXTR"></label>
+  <button class="btn" id="enter" data-go="lobby" style="margin-top:16px">Spiel erstellen</button></div>
+</div></div></main>
+
+<main data-screen="lobby"><div class="wrap wide"><div class="cols top"><div>
+  <div class="row"><div><p>Code zum Mitspielen</p><div class="code">KXTR</div></div><button class="quiet" data-go="start">Verlassen</button></div>
+  <svg class="scene" id="s-lobby" viewBox="0 0 400 215" role="img" aria-label="Gian, Lena, Marco und Sina warten auf der Bühne" style="margin-top:8px"></svg></div><div>
+  <h2 style="margin-top:26px">Spielmodus</h2><div data-opts="mode"></div>
+  <h2>Songs aus</h2><div data-opts="category"></div>
+  <h2>Regeln</h2>
+  <div class="row"><span>Karten pro Spieler</span><div class="stepper tn"><button data-step="-1" aria-label="Weniger">−</button><span data-rounds>5</span><button data-step="1" aria-label="Mehr">+</button></div></div>
+  <p style="margin-top:14px">Antworten</p><div data-opts="guess" class="in-row"></div>
+  <p style="margin-top:8px">Antwortzeit</p><div data-opts="time" class="in-row"></div>
+  <button class="btn" data-go="game" style="margin-top:24px">Spiel starten</button></div>
+</div></div></main>
+
+<main data-screen="game"><div class="wrap wide">
+  <div class="hud"><div class="lamps" role="img" aria-label="Karte 3 von 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div><span>Du bist dran</span><span class="tn" style="font-weight:600;font-size:1.3rem"><span data-left>42</span> s</span></div>
+  <div class="cols"><div class="zone" id="zone"><svg class="scene" id="s-game" viewBox="0 0 400 325"></svg></div>
+  <div><div class="audio"><button data-play="26"></button><div class="sec" id="sec" aria-hidden="true"></div><span class="tn" data-pos></span></div>
+  <div class="two"><label class="f">Interpret<input class="in" id="artist" autocomplete="off"></label><label class="f">Songtitel<input class="in" id="title" autocomplete="off"></label></div>
+  <button class="btn" data-go="result">In <span data-year class="tn"></span> abstellen</button></div></div>
+</div></main>
+
+<main data-screen="result"><div class="wrap wide"><div class="cols">
+  <svg class="scene" id="s-res" viewBox="0 0 400 250" role="img" aria-label="Deine Figur neben dem aufgedeckten Song"></svg>
+  <div><h1 style="font-size:2.2rem">Smells Like Teen Spirit</h1><p style="font-size:1.1rem;margin-top:8px">Nirvana, 1991</p>
+  <ul class="checks" data-checks></ul><button class="btn" data-go="game">Nächste Karte</button></div>
+</div></div></main>
+<script src="proto.js"></script><script>
+const L='stroke="#a9cdd0" stroke-width="1.3" stroke-linejoin="round"';
+const C=['#ffbe55','#ff8b7b','#7fe0b0','#8fc7ff'];
+const P=(a,f)=>`<path d="M${a.map(p=>p.map(n=>n.toFixed(1)).join(' ')).join('L')}Z" fill="${f}" ${L}/>`;
+/* Quader: (X,Y)=linke Ecke unten, l nach rechts oben, w nach rechts unten, h Höhe */
+function box(X,Y,l,w,h,t=['#2b5a65','#1f4650','#16363f']){const A=[X,Y],B=[X+l,Y-l/2],W=[X+w,Y+w/2],D=[X+l+w,Y+(w-l)/2],u=p=>[p[0],p[1]-h];
+ return P([u(A),u(B),u(D),u(W)],t[0])+P([A,W,u(W),u(A)],t[1])+P([W,D,u(D),u(W)],t[2])}
+const lamp=(x,y,c,r=3.4)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="#e9f5f3" stroke-width="1"/>`;
+function fig(X,Y,c,s=24){const q=s*.28,e=(k)=>{const x=X+s*k,y=Y-5+s*k/2-s*.55;return `<ellipse cx="${x}" cy="${y}" rx="1.9" ry="3" fill="#e9f5f3"/>`};
+ return box(X+s*.62,Y-s*.04,q,q,8)+box(X+s*.3,Y+s*.28-2,q,q,8)+box(X,Y-5,s,s,s,['#3a6f7a','#2b5a65','#1f4650'])+e(.3)+e(.68)
+ +`<path d="M${X+s} ${Y-5-s}v-9" ${L}/>`+lamp(X+s,Y-5-s-11,c,4)}
+const sleeve=(X,Y,w=26,h=28,t)=>box(X,Y,4,w,h,t||['#4a7f89','#35646f','#1f4650']);
+const disc=(x,y,r)=>`<ellipse cx="${x}" cy="${y+3}" rx="${r}" ry="${r/2}" fill="#0f2a33" ${L}/><ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r/2}" fill="#16363f" ${L}/><ellipse cx="${x}" cy="${y}" rx="${r*.68}" ry="${r*.34}" fill="none" ${L} opacity=".5"/><ellipse cx="${x}" cy="${y}" rx="${r*.3}" ry="${r*.15}" fill="#ffbe55"/>`;
+const speaker=(X,Y,h)=>{let s=box(X,Y,26,34,h);for(const [k,r] of [[.3,11],[.72,7]])s+=`<ellipse cx="${X+17}" cy="${Y+8.5-h*k}" rx="${r*.86}" ry="${r*1.1}" transform="rotate(14 ${X+17} ${Y+8.5-h*k})" fill="#0f2a33" ${L}/>`;return s};
+const txt=(x,y,t,a='middle',z=13,w=500)=>`<text x="${x}" y="${y}" text-anchor="${a}" font-size="${z}" font-weight="${w}">${t}</text>`;
+
+$('#s-start').innerHTML=box(20,160,190,170,16)+speaker(182,82,62)+box(110,128,70,54,16)+disc(172,110.5,34)+speaker(52,146,62)
+ +fig(318,122,C[3],25)+fig(268,147,C[2],25)+fig(218,172,C[1],25)+fig(168,197,C[0],25)+Array.from({length:15},(_,i)=>lamp(200+i*12,241-i*6,i%4==1?C[0]:'#2b5a65',2.6)).join('');
+
+{let s='';const n=PLAYERS,h=[46,34,26,18];for(let i=3;i>=0;i--){const X=22+i*78,Y=168-i*39+22;s+=box(X,Y-4,64,58,10+i*0)+fig(X+35,Y-12,C[i],26);}
+ for(let i=0;i<4;i++)s+=txt(22+i*78+92,168-i*39+52,n[i].name,'start',14);$('#s-lobby').innerHTML=s}
+
+const X0=14,Y0=258,TL=310,TW=66,at=y=>5+frac(y)*300;
+{let s=box(18,92,118,40,8)+fig(106,56,C[3],20)+fig(70,74,C[2],20)+fig(34,92,C[1],20);
+ s+=txt(186,44,'Sina 4','start')+txt(150,92,'Marco 7','start')+txt(104,118,'Lena 9','start');
+ for(let d=6;d>=0;d--){const a=d*10/66*300+(d?5:0),b=d==6?TL:(d+1)*10/66*300+5;s+=box(X0+a,Y0-a/2,b-a,TW,12,d%2?undefined:['#264f5a','#1f4650','#183a44']);
+  const lx=X0+TW+a+5,ly=Y0+TW/2-a/2-2;s+=`<text transform="matrix(1 -.5 0 1 ${X0+a+40} ${Y0-a/2+30})" font-size="0">.</text>`+`<text transform="matrix(1 -.5 0 1 ${lx} ${ly+15})" font-size="11" style="fill:#a3c3c6">${['60','70','80','90','00','10','20'][d]}er</text>`}
+ s+='<g id="yl">';for(let y=MIN;y<=MAX;y++){const t=at(y);s+=`<circle data-y="${y}" cx="${X0+TW+t-4}" cy="${Y0+TW/2-t/2-5}" r="1.7" fill="#5f8990"/>`}s+='</g>';
+ s+=`<g id="me"><g class="disc">${sleeve(X0+2,Y0-52,36,36,['#ffe2ae','#ffbe55','#c98a2c'])}<text transform="matrix(1 .5 0 1 ${X0+14} ${Y0-56})" font-size="21" font-weight="700" style="fill:#0f2a33">?</text></g>${fig(X0+4,Y0-7,C[0],24).replace(/<path d="M[^"]*v-9"[^>]*>/,'').replace(/<circle[^>]*>$/,'')}</g>`;
+ for(const p of [...PLACED].reverse()){const t=at(p.year);s+=sleeve(X0+t+34,Y0-t/2+6)+`<text x="${X0+t+49}" y="${Y0-t/2-27}" text-anchor="middle" font-size="13" font-weight="600" stroke="#0f2a33" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${p.year}</text>`}
+ s+=`<text data-year x="392" y="308" text-anchor="end" font-size="58" font-weight="600" letter-spacing="-2" class="tn"></text>`;
+ $('#s-game').innerHTML=s}
+$('#sec').innerHTML='<i></i>'.repeat(30);setInterval(()=>$$('#sec i').forEach((e,i)=>e.className=i<state.pos?'on':''),100);
+onYear=y=>{const t=at(y);$('#me').style.transform=`translate(${t}px,${-t/2}px)`;$$('#yl circle').forEach(c=>{const d=Math.abs(c.dataset.y-y);c.setAttribute('r',d?1.7:4.5);c.setAttribute('fill',d?'#5f8990':'#ffbe55')})};
+onResult=(g,n)=>{let s=box(30,165,170,150,14);s+=box(190,115,8,92,92,['#ffe2ae','#35646f','#1f4650']);
+ s+=`<g transform="matrix(1 .5 0 1 190 23)"><circle cx="46" cy="46" r="30" fill="#16363f" ${L}/><circle cx="46" cy="46" r="10" fill="#ffbe55"/></g>`;
+ s+=fig(108,150,C[0],40)+Array.from({length:4},(_,i)=>lamp(206+i*26,228-i*13,i<n?C[0]:'#1f4650',7)).join('')+`<text x="20" y="62" font-size="64" font-weight="600">${n}</text>`+txt(66,62,n==1?'Punkt':'Punkte','start',18);$('#s-res').innerHTML=s};
+yearZone($('#zone'),.1225,.1275);boot();
+</script></body></html>
